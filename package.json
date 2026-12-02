@@ -1,0 +1,102 @@
+{
+  "name": "@tico/maps",
+  "version": "0.1.0",
+  "description": "Free vector maps for MapLibre: PMTiles basemap, light/dark/auto themes, quiet attribution, WebGL2 fallback, React component and test mocks. No API key, no billing.",
+  "license": "MIT",
+  "author": "Tico",
+  "homepage": "https://github.com/ticoteam/tico-maps#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ticoteam/tico-maps.git"
+  },
+  "bugs": "https://github.com/ticoteam/tico-maps/issues",
+  "keywords": [
+    "maps",
+    "maplibre",
+    "maplibre-gl",
+    "pmtiles",
+    "vector-tiles",
+    "basemap",
+    "react",
+    "mapbox-alternative"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/testing.cjs"
+      }
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "pmtiles": "^4.5.0"
+  },
+  "peerDependencies": {
+    "maplibre-gl": ">=5.0.0",
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^27.4.0",
+    "maplibre-gl": "^6.20.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

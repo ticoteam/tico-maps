@@ -1,0 +1,111 @@
+/*
+ * @tico/maps: a quiet 18px "i" attribution (light and dark), a 30px tap target, and the fallback panel.
+ * Import after (or alongside) maplibre-gl/dist/maplibre-gl.css. Everything is scoped to .tico-map,
+ * which createTicoMap() adds to its container, and outranks maplibre-gl.css whichever loads last.
+ *
+ * Keep the "i" clear of app bars:   .my-page .tico-map { --tico-attrib-bottom: 64px; }
+ */
+.tico-map {
+  --tico-attrib-bottom: 0px;
+  --tico-attrib-right: 0px;
+  --tico-attrib-surface: rgba(255, 255, 255, 0.55);
+  /* The open pill is more opaque so its 10px text stays readable over any map color. */
+  --tico-attrib-surface-open: rgba(255, 255, 255, 0.82);
+  --tico-attrib-text: rgba(17, 24, 39, 0.75);
+  --tico-attrib-text-hover: rgba(17, 24, 39, 0.92);
+  --tico-attrib-icon: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='rgba(17,24,39,0.65)' d='M9 6.5a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v4a1 1 0 1 1-2 0z'/%3E%3C/svg%3E");
+  --tico-fallback-surface: #f3f4f6;
+  --tico-fallback-text: #6b7280;
+}
+.tico-map[data-tico-theme="dark"] {
+  --tico-attrib-surface: rgba(18, 18, 22, 0.55);
+  --tico-attrib-surface-open: rgba(18, 18, 22, 0.8);
+  --tico-attrib-text: rgba(255, 255, 255, 0.6);
+  --tico-attrib-text-hover: rgba(255, 255, 255, 0.88);
+  --tico-attrib-icon: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='rgba(255,255,255,0.7)' d='M9 6.5a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v4a1 1 0 1 1-2 0z'/%3E%3C/svg%3E");
+  --tico-fallback-surface: #1f2023;
+  --tico-fallback-text: #9ca3af;
+}
+
+.tico-map .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 18px;
+  margin: 0 calc(6px + var(--tico-attrib-right)) calc(6px + var(--tico-attrib-bottom)) 0;
+  padding: 0 18px 0 0;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--tico-attrib-text);
+  font-size: 10px;
+  line-height: 18px;
+}
+.tico-map .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 0 20px 0 7px;
+  background-color: var(--tico-attrib-surface-open);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-color: var(--tico-attrib-surface);
+  background-image: var(--tico-attrib-icon);
+  background-size: 18px 18px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+/* The open pill already has the surface; the button just sits in it. */
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+}
+/* A 30px invisible tap target around the 18px dot; once open, it doesn't reach left over the links. */
+.tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button::after {
+  left: 0;
+}
+.tico-map .maplibregl-ctrl-attrib a {
+  color: var(--tico-attrib-text);
+}
+.tico-map .maplibregl-ctrl-attrib a:hover,
+.tico-map .maplibregl-ctrl-attrib a:focus-visible {
+  color: var(--tico-attrib-text-hover);
+}
+.tico-map .maplibregl-ctrl-attrib-button:focus-visible {
+  outline: 2px solid var(--tico-attrib-text-hover);
+  outline-offset: 2px;
+}
+/* High-contrast mode would recolor the surfaces but not the icon image; keep the whole control
+   on our paired colors so the "i" never loses its surface, and give it a system-color ring. */
+@media (forced-colors: active) {
+  .tico-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+    forced-color-adjust: none;
+  }
+  .tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+    outline: 1px solid CanvasText;
+  }
+}
+
+.tico-map .tico-map-popup {
+  color: #111827;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Shown in place of the map when WebGL2 is missing or the basemap fails. */
+.tico-map .tico-map-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  box-sizing: border-box;
+  padding: 8px;
+  background: var(--tico-fallback-surface);
+  color: var(--tico-fallback-text);
+  font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+}
