@@ -3,7 +3,7 @@ import { addProtocol, setWorkerUrl, type AddProtocolAction } from "maplibre-gl"
 import { registerTicoProtocol } from "../src/protocol"
 import { deferredFetch } from "./helpers"
 
-vi.mock("maplibre-gl", () => ({ addProtocol: vi.fn(), setWorkerUrl: vi.fn() }))
+vi.mock("maplibre-gl", () => ({ Map: class {}, addProtocol: vi.fn(), setWorkerUrl: vi.fn() }))
 
 const ARCHIVE = "https://tiles.example/planet.pmtiles"
 
@@ -41,5 +41,30 @@ describe("registerTicoProtocol", () => {
     expect(calls[0]!.url).toBe(`${other}?r=0-16384`)
     calls[0]!.respond([0])
     await expect(json).rejects.toThrow()
+  })
+
+  it("reads tile-first archives through range-keyed URLs even with a query suffix", async () => {
+    const { calls } = deferredFetch()
+    const handler = vi.mocked(addProtocol).mock.calls[0]![1] as AddProtocolAction
+    const archive = "https://tiles.example/suffix.pmtiles"
+    const tile = handler({ url: `pmtiles://${archive}/1/0/0?cacheBust=1`, type: "arrayBuffer" }, new AbortController())
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]!.url).toBe(`${archive}?r=0-16384`)
+    calls[0]!.respond([0])
+    await expect(tile).rejects.toThrow()
+  })
+
+  it("retries an archive header after a failed read instead of caching the failure", async () => {
+    const { calls } = deferredFetch()
+    const handler = vi.mocked(addProtocol).mock.calls[0]![1] as AddProtocolAction
+    const archive = "https://tiles.example/flaky.pmtiles"
+    const first = handler({ url: `pmtiles://${archive}`, type: "json" }, new AbortController())
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0]!.respond([], { status: 503 })
+    await expect(first).rejects.toThrow()
+    const second = handler({ url: `pmtiles://${archive}`, type: "json" }, new AbortController())
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    calls[1]!.respond([0])
+    await expect(second).rejects.toThrow()
   })
 })

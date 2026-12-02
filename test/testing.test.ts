@@ -55,7 +55,17 @@ describe("@tico/maps/testing", () => {
     map.getSource("a")!.setData(2)
     expect(map.getSource("a")!.data).toBe(2)
     map.addLayer({ id: "l1" }).addLayer({ id: "l0" }, "l1")
-    expect(map.layers.map((l) => l.id)).toEqual(["l0", "l1"])
+    expect(map.layers.map((l) => l.id)).toEqual(["background", "l0", "l1"])
+  })
+
+  it("fake on() returns a subscription, like MapLibre 5+", () => {
+    const map = new FakeMap({ container: document.createElement("div") })
+    let calls = 0
+    const sub = map.on("click", () => calls++)
+    map.fire("click")
+    sub.unsubscribe()
+    map.fire("click")
+    expect(calls).toBe(1)
   })
 
   it("fake LngLatBounds extends like MapLibre's", () => {

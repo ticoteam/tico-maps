@@ -29,12 +29,13 @@ function toTuple(input: LngLatInput): LngLatTuple {
 class FakeEvented {
   private listeners = new Map<string, Set<Listener>>()
 
-  on(type: string, ...args: unknown[]): this {
+  /** Like MapLibre 5+, returns a subscription whose `unsubscribe()` removes the listener. */
+  on(type: string, ...args: unknown[]): { unsubscribe(): void } {
     const listener = args[args.length - 1] as Listener
     let set = this.listeners.get(type)
     if (!set) this.listeners.set(type, (set = new Set()))
     set.add(listener)
-    return this
+    return { unsubscribe: () => this.off(type, ...args) }
   }
 
   off(type: string, ...args: unknown[]): this {
@@ -48,7 +49,8 @@ class FakeEvented {
       this.off(type, wrapped)
       listener(event)
     }
-    return this.on(type, wrapped)
+    this.on(type, wrapped)
+    return this
   }
 
   /** Calls every listener for `type` with `{ type, target, ...data }`. */
@@ -264,11 +266,19 @@ export class FakeSource {
 const noopHandler = () => ({ enable() {}, disable() {}, disableRotation() {}, enableRotation() {}, isEnabled: () => true })
 
 /**
- * A fake `maplibregl.Map`. It fires `style.load` then `load` on a microtask after it is created,
- * and `style.load` again after each `setStyle()`; `await map.ready()` waits for the next one.
- * It records markers, popups, sources, layers, controls, styles and `fitBounds` calls.
+ * A fake `maplibregl.Map`. Each `setStyle()` (or a `style` option) fires `style.load` on a
+ * microtask, and `load` after the first; `await map.ready()` waits for it. A `transformStyle`
+ * runs against an empty basemap, so the sources and layers it returns are what the map keeps, as
+ * in MapLibre. It records markers, popups, sources, layers, controls, styles and `fitBounds` calls.
  */
 export class FakeMap extends FakeEvented {
+  /** What every fake style "fetch" returns: one vector source and a background layer. */
+  static basemap: { version: 8; sources: Record<string, Record<string, unknown>>; layers: FakeLayer[] } = {
+    version: 8,
+    sources: { protomaps: { type: "vector", url: "pmtiles://fake.pmtiles" } },
+    layers: [{ id: "background", type: "background" }],
+  }
+
   options: Record<string, any>
   container: HTMLElement
   /** Every style URL (or object) passed, in order. */
@@ -292,6 +302,7 @@ export class FakeMap extends FakeEvented {
   dragPan = noopHandler()
   private canvasContainer: HTMLElement
   private pendingStyleLoad: Promise<void> = Promise.resolve()
+  private everLoaded = false
 
   constructor(options: Record<string, any>) {
     super()
@@ -314,7 +325,7 @@ export class FakeMap extends FakeEvented {
       container.append(attrib)
     }
     registry?.onCreate(this)
-    if (options.style != null) this.setStyle(options.style, {}, true)
+    if (options.style != null) this.setStyle(options.style)
   }
 
   /** Resolves after the next `style.load` (or now, if nothing is pending). */
@@ -322,15 +333,27 @@ export class FakeMap extends FakeEvented {
     return this.pendingStyleLoad
   }
 
-  setStyle(style: unknown, options: { transformStyle?: (prev: unknown, next: any) => unknown } = {}, first = false): this {
+  setStyle(style: unknown, options: { diff?: boolean; transformStyle?: (prev: any, next: any) => any } = {}): this {
+    const previous = this.styles.length > 0 ? this.getStyle() : undefined
     this.styles.push(style)
     this.styleLoaded = false
-    if (options.transformStyle) options.transformStyle(first ? undefined : this.getStyle(), { version: 8, sources: {}, layers: [] })
+    const basemap = structuredClone(FakeMap.basemap)
+    const next = options.transformStyle ? options.transformStyle(previous, basemap) : basemap
+    this.sources = Object.fromEntries(
+      Object.entries((next?.sources ?? {}) as Record<string, Record<string, unknown>>).map(([id, spec]) => [
+        id,
+        new FakeSource(id, spec),
+      ]),
+    )
+    this.layers = ((next?.layers ?? []) as FakeLayer[]).map((layer) => ({ ...layer }))
     this.pendingStyleLoad = Promise.resolve().then(() => {
-      if (this.removed) return
+      if (this.removed || this.style !== style) return
       this.styleLoaded = true
       this.fire("style.load")
-      if (first) this.fire("load")
+      if (!this.everLoaded) {
+        this.everLoaded = true
+        this.fire("load")
+      }
     })
     return this
   }

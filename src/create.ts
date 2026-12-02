@@ -1,17 +1,15 @@
-import {
-  LngLatBounds,
+import type {
+  ControlPosition,
+  ErrorEvent as MapLibreErrorEvent,
+  FitBoundsOptions,
+  LngLatBoundsLike,
   Map as MapLibreMap,
-  Marker,
-  NavigationControl,
-  Popup,
-  type ControlPosition,
-  type ErrorEvent as MapLibreErrorEvent,
-  type FitBoundsOptions,
-  type LngLatBoundsLike,
-  type MapOptions,
-  type StyleSpecification,
+  MapOptions,
+  StyleSpecification,
+  TransformStyleFunction,
 } from "maplibre-gl"
 import { keepAttributionCollapsed } from "./attribution"
+import { maplibre } from "./maplibre"
 import { registerTicoProtocol } from "./protocol"
 import { ticoGlobal, type TicoMapLibreClasses } from "./state"
 import {
@@ -24,7 +22,6 @@ import {
 } from "./style"
 import { supportsWebGL2 } from "./webgl"
 
-const REAL_CLASSES: TicoMapLibreClasses = { Map: MapLibreMap, Marker, Popup, LngLatBounds, NavigationControl }
 
 /** Above this many live maps on one page we warn once: browsers cap WebGL contexts at about 16. */
 const LIVE_MAP_WARNING = 8
@@ -35,7 +32,10 @@ const LIVE_MAP_WARNING = 8
  * to keep your own map code testable without WebGL.
  */
 export function ticoMapLibre(): TicoMapLibreClasses {
-  return ticoGlobal().testing?.classes ?? REAL_CLASSES
+  const testing = ticoGlobal().testing
+  if (testing) return testing.classes
+  const { Map, Marker, Popup, LngLatBounds, NavigationControl } = maplibre
+  return { Map, Marker, Popup, LngLatBounds, NavigationControl }
 }
 
 export interface TicoMapOptions extends Omit<MapOptions, "container" | "style"> {
@@ -70,14 +70,20 @@ export interface TicoMapInstance {
   /** The style URL in use now. */
   readonly styleUrl: string
   /**
-   * Switches theme. Sources and layers you added (rings, routes, 3D buildings) are carried into the
-   * new style; DOM markers and popups stay as they are. Feature-state and images added with
-   * `addImage()` are not carried.
+   * Switches theme. Sources and style layers you added (rings, routes, 3D buildings) are carried
+   * into the new style; DOM markers and popups stay as they are. Feature-state, images added with
+   * `addImage()` and custom (WebGL) layers are not carried: re-add those in `whenStyleReady()`.
    */
   setTheme(theme: TicoMapTheme): void
-  /** `fitBounds`, deferred until the container has a size (hidden tabs, pages not yet shown). */
-  fitTo(bounds: LngLatBoundsLike, options?: FitBoundsOptions): void
-  /** Runs `callback` once the current style is loaded (now, if it already is). Returns a cancel. */
+  /**
+   * `fitBounds`, deferred until the container has a size (hidden tabs, pages not yet shown). A
+   * newer `fitTo` replaces a deferred one; the returned function cancels it.
+   */
+  fitTo(bounds: LngLatBoundsLike, options?: FitBoundsOptions): () => void
+  /**
+   * Runs `callback` once the current style is loaded (now, if it already is). Returns a cancel.
+   * Never runs once the map has failed or been destroyed.
+   */
   whenStyleReady(callback: (map: MapLibreMap) => void): () => void
   /** Stops the map and removes it, its observers and listeners. Safe to call more than once. */
   destroy(): void
@@ -134,6 +140,8 @@ export function carryOverlays(
 /** A transparent 1×1 image, so a gap in the basemap sprite never shows up as console noise. */
 const EMPTY_IMAGE = { width: 1, height: 1, data: new Uint8Array(4) }
 
+const EMPTY_BASE: BasemapIds = { sources: new Set(), layers: new Set() }
+
 /**
  * Creates a MapLibre map on Tico Maps tiles: no API key, no billing.
  *
@@ -157,6 +165,7 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     fallbackText = "Map unavailable",
     onError,
     attributionControl,
+    transformStyle: userTransform,
     ...mapOptions
   } = options
   const container = resolveContainer(containerOption)
@@ -172,20 +181,27 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   let destroyed = false
   let counted = false
   let styleLoaded = false
-  let base: BasemapIds = { sources: new Set(), layers: new Set() }
-  let baseFromSwap = false
+  /** The sources and layers of the basemap style in use, so a swap can tell them from the app's. */
+  let base: BasemapIds = EMPTY_BASE
   let pendingFit: { bounds: LngLatBoundsLike; options?: FitBoundsOptions } | null = null
   let fallbackEl: HTMLElement | null = null
   const styleWaiters = new Set<(map: MapLibreMap) => void>()
-  const cleanups: (() => void)[] = []
+  /** Torn down with the map (on failure or destroy). */
+  const mapCleanups: (() => void)[] = []
+  /** Torn down only on destroy. */
+  const instanceCleanups: (() => void)[] = []
 
   const addedClass = !container.classList.contains("tico-map")
   container.classList.add("tico-map")
   container.setAttribute("data-tico-theme", resolved)
 
   const report = (error: unknown) => {
-    if (onError) onError(error)
-    else console.error(error)
+    try {
+      if (onError) onError(error)
+      else console.error(error)
+    } catch (err) {
+      console.error(err)
+    }
   }
 
   const showFallback = () => {
@@ -197,44 +213,76 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     container.append(fallbackEl)
   }
 
-  /** A map that failed: already out of `map`, removed on the next task. */
-  let doomed: MapLibreMap | null = null
+  const runCleanups = (list: (() => void)[]) => {
+    for (const cleanup of list.splice(0).reverse()) {
+      try {
+        cleanup()
+      } catch (err) {
+        console.error(err)
+      }
+    }
+  }
 
-  const removeMap = () => {
-    const targets = [map, doomed]
+  /** Detaches everything tied to the live map, and returns the map for removal. */
+  const detachMap = (): MapLibreMap | null => {
+    const current = map
     map = null
-    doomed = null
     styleLoaded = false
+    pendingFit = null
     styleWaiters.clear()
+    runCleanups(mapCleanups)
     if (counted) {
       counted = false
       state.liveMaps = Math.max(0, state.liveMaps - 1)
     }
-    for (const target of targets) {
-      if (!target) continue
-      try {
-        target.stop()
-        target.remove()
-      } catch (err) {
-        report(err)
-      }
+    return current
+  }
+
+  const removeMap = (target: MapLibreMap | null) => {
+    if (!target) return
+    try {
+      target.stop()
+    } catch {
+      // Removing is what matters.
+    }
+    try {
+      target.remove()
+    } catch (err) {
+      console.error(err)
     }
   }
+
+  /** A map that failed: detached at once, removed on the next task. */
+  let doomed: MapLibreMap | null = null
 
   /** No basemap: drop the map (and its focusable controls) and say so, instead of floating pins. */
   const fail = (error: unknown) => {
     if (failed || destroyed) return
     failed = true
-    report(error)
-    // Removing the map inside its own event handler is unsafe; do it on the next task.
-    doomed = map
-    map = null
-    styleLoaded = false
+    // Removing the map inside its own event handler is unsafe, so it goes on the next task.
+    doomed = detachMap()
     setTimeout(() => {
-      if (destroyed) return
-      removeMap()
+      const target = doomed
+      doomed = null
+      removeMap(target)
       showFallback()
     }, 0)
+    report(error)
+  }
+
+  /** Our overlay carry-over, after any transform the app passed in. */
+  const swapTransform: TransformStyleFunction = (previous, next) => {
+    const fetched = userTransform ? userTransform(previous, next) : next
+    const merged = carryOverlays(previous, fetched, base)
+    base = basemapIds(fetched)
+    return merged
+  }
+
+  const loadStyle = (target: MapLibreMap, url: string) => {
+    styleLoaded = false
+    // A full rebuild (not a diff) always ends in `style.load`, on MapLibre 5 and 6 alike, so
+    // whenStyleReady() and the error rules below never wait on a diff that changed nothing.
+    target.setStyle(url, { diff: false, transformStyle: swapTransform })
   }
 
   const applyTheme = () => {
@@ -243,16 +291,7 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     const url = ticoMapStyleUrl(resolved, baseUrl)
     if (url === styleUrl) return
     styleUrl = url
-    if (!map) return
-    styleLoaded = false
-    map.setStyle(url, {
-      transformStyle: (previous, next) => {
-        const merged = carryOverlays(previous, next, base)
-        base = basemapIds(next)
-        baseFromSwap = true
-        return merged
-      },
-    })
+    if (map) loadStyle(map, url)
   }
 
   // `auto` follows the device setting live, until an explicit setTheme().
@@ -263,10 +302,10 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   if (query) {
     if (typeof query.addEventListener === "function") {
       query.addEventListener("change", onSchemeChange)
-      cleanups.push(() => query.removeEventListener("change", onSchemeChange))
+      instanceCleanups.push(() => query.removeEventListener("change", onSchemeChange))
     } else if (typeof query.addListener === "function") {
       query.addListener(onSchemeChange)
-      cleanups.push(() => query.removeListener(onSchemeChange))
+      instanceCleanups.push(() => query.removeListener(onSchemeChange))
     }
   }
 
@@ -293,30 +332,39 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
       applyTheme()
     },
     fitTo(bounds, fitOptions) {
-      if (!map) return
+      if (!map) return () => {}
       if (container.clientWidth > 0 && container.clientHeight > 0) {
         pendingFit = null
         map.fitBounds(bounds, { animate: false, ...fitOptions })
-      } else {
-        pendingFit = { bounds, options: fitOptions }
+        return () => {}
+      }
+      const pending = { bounds, options: fitOptions }
+      pendingFit = pending
+      return () => {
+        if (pendingFit === pending) pendingFit = null
       }
     },
     whenStyleReady(callback) {
-      if (map && styleLoaded) {
+      if (!map) return () => {}
+      if (styleLoaded) {
         callback(map)
         return () => {}
       }
       styleWaiters.add(callback)
-      return () => styleWaiters.delete(callback)
+      return () => {
+        styleWaiters.delete(callback)
+      }
     },
     destroy() {
       if (destroyed) return
       destroyed = true
-      for (const cleanup of cleanups.splice(0).reverse()) cleanup()
-      removeMap()
+      runCleanups(instanceCleanups)
+      const target = detachMap()
+      removeMap(target)
+      removeMap(doomed)
+      doomed = null
       fallbackEl?.remove()
       fallbackEl = null
-      pendingFit = null
       if (addedClass) container.classList.remove("tico-map")
       container.removeAttribute("data-tico-theme")
     },
@@ -330,28 +378,31 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   }
 
   const usesResizeObserver = typeof ResizeObserver !== "undefined" && mapOptions.trackResize !== false
+  const compact = attributionControl !== false && attributionControl?.compact !== false
+  let created: MapLibreMap
   try {
     if (!state.testing) registerTicoProtocol({ workerUrl })
-    map = new classes.Map({
+    // An explicit `undefined` (e.g. an unset React prop) must not replace MapLibre's defaults.
+    const given = Object.fromEntries(Object.entries(mapOptions).filter(([, value]) => value !== undefined))
+    created = new classes.Map({
       dragRotate: rotation,
       pitchWithRotate: rotation,
       touchPitch: rotation,
-      ...mapOptions,
+      ...given,
       // We watch the container ourselves (below) so deferred fits run right after each resize.
       trackResize: usesResizeObserver ? false : mapOptions.trackResize,
       container,
-      style: styleUrl,
+      // The style is set below, through the same transform every theme swap uses.
       attributionControl: attributionControl === false ? false : { compact: true, ...attributionControl },
     })
   } catch (err) {
     failed = true
-    map = null
     showFallback()
     report(err)
     return instance
   }
 
-  const created = map
+  map = created
   counted = true
   state.liveMaps += 1
   if (state.liveMaps > LIVE_MAP_WARNING && !state.warnedLiveMaps) {
@@ -371,21 +422,21 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
       navigation === true ? "top-left" : navigation,
     )
   }
-  if (attributionControl !== false) cleanups.push(keepAttributionCollapsed(container))
+  if (compact) mapCleanups.push(keepAttributionCollapsed(container))
 
   created.on("style.load", () => {
     if (map !== created) return
-    // The first style is pure basemap; after a theme swap, transformStyle already recorded it.
-    if (!baseFromSwap) base = basemapIds(created.getStyle())
-    baseFromSwap = false
     styleLoaded = true
-    const waiters = [...styleWaiters]
-    styleWaiters.clear()
-    for (const waiter of waiters) waiter(created)
+    for (const waiter of [...styleWaiters]) {
+      // A waiter may destroy the map or cancel a later waiter.
+      if (map !== created || !styleLoaded) break
+      if (!styleWaiters.delete(waiter)) continue
+      waiter(created)
+    }
   })
 
   created.on("styleimagemissing", (e: { id: string }) => {
-    if (!created.hasImage(e.id)) created.addImage(e.id, EMPTY_IMAGE)
+    if (map === created && !created.hasImage(e.id)) created.addImage(e.id, EMPTY_IMAGE)
   })
 
   // An error listener replaces MapLibre's default console.error, so `report` logs instead.
@@ -420,8 +471,9 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
       created.resize()
     })
     observer.observe(container)
-    cleanups.push(() => observer.disconnect())
+    mapCleanups.push(() => observer.disconnect())
   }
 
+  loadStyle(created, styleUrl)
   return instance
 }

@@ -220,16 +220,19 @@ export function TicoMap(props: TicoMapProps) {
     }
     map.on("click", closeOthers)
 
+    let cancelFit = () => {}
     if (fitPadding != null && fitMaxZoom != null) {
       const bounds = new LngLatBounds()
       for (const pin of pins) bounds.extend([pin.lng, pin.lat])
       for (const ring of rings) {
         for (const point of geodesicRing([ring.lng, ring.lat], ring.radiusMeters, 32)) bounds.extend(point)
       }
-      if (!bounds.isEmpty()) tico.fitTo(bounds, { padding: fitPadding, maxZoom: fitMaxZoom })
+      if (!bounds.isEmpty()) cancelFit = tico.fitTo(bounds, { padding: fitPadding, maxZoom: fitMaxZoom })
     }
 
     return () => {
+      // A fit still waiting for a hidden map to get a size belongs to these pins only.
+      cancelFit()
       map.off("click", closeOthers)
       for (const { popup, marker } of placed) {
         popup?.remove()
@@ -249,18 +252,23 @@ export function TicoMap(props: TicoMapProps) {
     const container = containerRef.current
     if (!container) return
     const p = initial.current
+    const extra = p.mapOptions ?? {}
     const first = firstPins.current[0]
-    const center = p.center && isValidLngLat(p.center[0], p.center[1]) ? p.center : first ? [first.lng, first.lat] : undefined
+    // Top-level props win, then mapOptions, then the first pin / a world view.
+    const given = p.center ?? (extra.center as [number, number] | undefined)
+    const center: [number, number] | undefined =
+      given && isValidLngLat(given[0], given[1]) ? given : first ? [first.lng, first.lat] : undefined
+    const defined = <T,>(value: T | undefined, fallback: T | undefined) => (value === undefined ? fallback : value)
     const instance = createTicoMap({
-      ...p.mapOptions,
+      ...extra,
       container,
       theme: themeRef.current,
       baseUrl,
       workerUrl,
-      center: (center as [number, number] | undefined) ?? [0, 20],
-      zoom: p.zoom ?? (center ? 12 : 1),
-      minZoom: p.minZoom,
-      maxZoom: p.maxZoom,
+      center: center ?? [0, 20],
+      zoom: defined(p.zoom, extra.zoom) ?? (center ? 12 : 1),
+      minZoom: defined(p.minZoom, extra.minZoom),
+      maxZoom: defined(p.maxZoom, extra.maxZoom),
       navigation: p.navigation,
       fallbackText: p.fallbackText,
       onError: (err) => (initial.current.onError ? initial.current.onError(err) : console.error(err)),

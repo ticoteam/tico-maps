@@ -41,12 +41,13 @@ import "@tico/maps/styles.css"
 - **Pins** are `{ lng, lat, color?, radius?, text?, label? }`. A pin's label shows on hover, or toggles on tap.
 - **Rings** are `{ lng, lat, radiusMeters, color? }`, drawn as dashed great-circle circles.
 - **`fit`** fits the view to every pin and ring, waiting until a hidden map has a size.
+- **Next.js App Router:** the component is marked `"use client"`, so you can render it from a Server Component.
 - Memoize `pins` and `rings`. They redraw when their arrays change.
 
 ## Angular (or any framework)
 
 ```ts
-@Component({ selector: "app-map", template: `<div #map class="map"></div>` })
+@Component({ selector: "app-map", template: `<div #map style="height: 320px"></div>` })
 export class MapComponent implements AfterViewInit, OnDestroy {
   @ViewChild("map") el!: ElementRef<HTMLDivElement>
   private tico?: TicoMapInstance
@@ -69,6 +70,7 @@ expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
 
 - **No module mocking.** While the mock is installed, `createTicoMap()` and `<TicoMap />` build fakes: `FakeMap`, `FakeMarker`, `FakePopup` and `FakeLngLatBounds`. The fakes record markers, popups, sources, layers, styles and `fitBounds` calls.
 - **Test the fallback.** `mockTicoMaps({ webgl2: false })` makes the browser look like it has no WebGL2.
+- **Jest:** the fakes ship as CommonJS too. `@tico/maps` and `maplibre-gl` 6 are ESM-only, so let Jest transform them: `transformIgnorePatterns: ["node_modules/(?!(@tico/maps|maplibre-gl|pmtiles)/)"]`.
 - **Code that imports `maplibre-gl` directly:** `vi.mock("maplibre-gl", async () => (await import("@tico/maps/testing")).maplibreMock())`.
 - **Your own markers:** build them with `ticoMapLibre().Marker` so they are faked too.
 
@@ -96,9 +98,9 @@ The returned instance has these members:
 | `map` | The `maplibregl.Map`. It is `null` while the fallback shows, and after `destroy()`. |
 | `ok` | `false` while the fallback shows. |
 | `theme`, `resolvedTheme`, `styleUrl` | The theme you asked for, the theme in use (`dark` or `light`), and the style URL in use. |
-| `setTheme(theme)` | Swaps the basemap. Sources and layers you added are carried into the new style, in the same order. Markers and popups stay. Feature-state and `addImage()` images are not carried. |
-| `fitTo(bounds, options?)` | `fitBounds`, deferred until the container has a size. |
-| `whenStyleReady(fn)` | Runs `fn(map)` once the current style has loaded. Returns a cancel function. |
+| `setTheme(theme)` | Swaps the basemap. Sources and style layers you added are carried into the new style, in the same order. Markers and popups stay. Feature-state, `addImage()` images and custom WebGL layers are not carried; re-add them in `whenStyleReady()`. A `transformStyle` you pass runs on every style. |
+| `fitTo(bounds, options?)` | `fitBounds`, deferred until the container has a size. Returns a cancel function for a deferred fit. |
+| `whenStyleReady(fn)` | Runs `fn(map)` once the current style has loaded (never after a failure or `destroy()`). Returns a cancel function. |
 | `destroy()` | Stops and removes the map, its observers and listeners. Safe to call twice. |
 
 ### Built in
@@ -153,6 +155,12 @@ MapLibre 5 has its worker built in, so it needs nothing. Under a strict CSP, all
 `@tico/maps` draws the basemap. Address search, routing and drive-time areas are separate services. Keep using whichever one you already use.
 
 The map data is © OpenStreetMap contributors and Protomaps. The folded credit shows this. Keep it visible.
+
+## Package format
+
+- `@tico/maps` and `@tico/maps/react` are ESM, like MapLibre 6. They work with MapLibre 5 and 6, with every modern bundler, and in Node 18+ (importing them on the server for SSR is safe).
+- `@tico/maps/testing` ships ESM and CommonJS.
+- TypeScript types cover `moduleResolution` `bundler`, `node16` and `nodenext`, including the CSS import.
 
 ## License
 

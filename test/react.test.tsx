@@ -96,6 +96,31 @@ describe("<TicoMap />", () => {
     expect(map.fitBoundsCalls[0]!.options).toMatchObject({ padding: 40, maxZoom: 15 })
   })
 
+  it("drops a deferred fit when the pins change before the map is shown", async () => {
+    await act(async () => root.render(<TicoMap pins={pins} fit theme="light" />))
+    await act(async () => root.render(<TicoMap pins={pins} fit={false} theme="light" />))
+    const map = maps.last()!
+    setSize(map.getContainer(), 400, 300)
+    act(() => {
+      map.resize()
+    })
+    expect(map.fitBoundsCalls).toHaveLength(0)
+  })
+
+  it("lets mapOptions set the camera when the top-level props are unset", async () => {
+    const map = await render(<TicoMap theme="light" mapOptions={{ center: [10, 20], zoom: 4, minZoom: 2, maxZoom: 8 }} />)
+    expect(map.options).toMatchObject({ center: [10, 20], zoom: 4, minZoom: 2, maxZoom: 8 })
+    const other = await render(<TicoMap key="b" theme="light" zoom={6} maxZoom={9} mapOptions={{ zoom: 4, maxZoom: 8 }} />)
+    expect(other.options).toMatchObject({ zoom: 6, maxZoom: 9 })
+  })
+
+  it("keeps rings through a theme swap", async () => {
+    const map = await render(<TicoMap rings={rings} theme="light" />)
+    await render(<TicoMap rings={rings} theme="dark" />)
+    expect(map.getLayer("tico-map-rings")).toBeDefined()
+    expect(map.getSource("tico-map-rings")).toBeDefined()
+  })
+
   it("switches theme without recreating the map or losing pins", async () => {
     const map = await render(<TicoMap pins={pins} rings={rings} theme="light" />)
     await render(<TicoMap pins={pins} rings={rings} theme="dark" />)

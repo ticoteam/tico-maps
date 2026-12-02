@@ -1,10 +1,11 @@
-import { addProtocol, setWorkerUrl, type AddProtocolAction } from "maplibre-gl"
-import { PMTiles, Protocol } from "pmtiles"
+import type { AddProtocolAction } from "maplibre-gl"
+import { PMTiles, Protocol, ResolvedValueCache } from "pmtiles"
+import { maplibre } from "./maplibre"
 import { RangeKeyedSource } from "./range-source"
 import { ticoGlobal } from "./state"
 
 /** The pattern pmtiles' protocol parses tile URLs with: `pmtiles://<archive>/<z>/<x>/<y>`. */
-const PMTILES_TILE_URL = /^pmtiles:\/\/(.+)\/(\d+)\/(\d+)\/(\d+)$/
+const PMTILES_TILE_URL = /^pmtiles:\/\/(.+)\/(\d+)\/(\d+)\/(\d+)/
 
 let lastWorkerUrl: string | undefined
 
@@ -16,6 +17,7 @@ let lastWorkerUrl: string | undefined
  * `workerUrl` points MapLibre 6+ at its worker file once bundled (see the README for your bundler).
  */
 export function registerTicoProtocol(options: { workerUrl?: string } = {}): boolean {
+  const { addProtocol, setWorkerUrl } = maplibre
   if (options.workerUrl && options.workerUrl !== lastWorkerUrl) {
     setWorkerUrl(options.workerUrl)
     lastWorkerUrl = options.workerUrl
@@ -28,7 +30,12 @@ export function registerTicoProtocol(options: { workerUrl?: string } = {}): bool
     // (`pmtiles://<archive>`), or on a tile if a style lists `pmtiles://<archive>/{z}/{x}/{y}` inline.
     const archiveUrl =
       params.type === "json" ? params.url.slice("pmtiles://".length) : PMTILES_TILE_URL.exec(params.url)?.[1]
-    if (archiveUrl && !protocol.get(archiveUrl)) protocol.add(new PMTiles(new RangeKeyedSource(archiveUrl)))
+    // ResolvedValueCache keeps only successful header/directory reads, so one failed read (a 503,
+    // a dropped connection) is retried next time instead of poisoning the archive for the page.
+    // Identical reads still share one fetch inside RangeKeyedSource.
+    if (archiveUrl && !protocol.get(archiveUrl)) {
+      protocol.add(new PMTiles(new RangeKeyedSource(archiveUrl), new ResolvedValueCache()))
+    }
     // pmtiles types the tile data as `unknown`; MapLibre wants its own response type.
     return protocol.tile(params, abortController) as ReturnType<AddProtocolAction>
   })
