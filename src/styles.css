@@ -43,7 +43,7 @@
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
 }
-.tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
   width: 18px;
   height: 18px;
   border-radius: 9px;
@@ -58,7 +58,7 @@
   background-color: transparent;
 }
 /* A 30px invisible tap target around the 18px dot; once open, it doesn't reach left over the links. */
-.tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button::after {
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button::after {
   content: "";
   position: absolute;
   inset: -6px;
@@ -66,11 +66,11 @@
 .tico-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button::after {
   left: 0;
 }
-.tico-map .maplibregl-ctrl-attrib a {
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact a {
   color: var(--tico-attrib-text);
 }
-.tico-map .maplibregl-ctrl-attrib a:hover,
-.tico-map .maplibregl-ctrl-attrib a:focus-visible {
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact a:hover,
+.tico-map .maplibregl-ctrl-attrib.maplibregl-compact a:focus-visible {
   color: var(--tico-attrib-text-hover);
 }
 .tico-map .maplibregl-ctrl-attrib-button:focus-visible {
@@ -80,10 +80,10 @@
 /* High-contrast mode would recolor the surfaces but not the icon image; keep the whole control
    on our paired colors so the "i" never loses its surface, and give it a system-color ring. */
 @media (forced-colors: active) {
-  .tico-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  .tico-map .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
     forced-color-adjust: none;
   }
-  .tico-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  .tico-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
     outline: 1px solid CanvasText;
   }
 }

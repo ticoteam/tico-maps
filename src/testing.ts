@@ -337,6 +337,7 @@ export class FakeMap extends FakeEvented {
     const previous = this.styles.length > 0 ? this.getStyle() : undefined
     this.styles.push(style)
     this.styleLoaded = false
+    this.fire("styledataloading", { dataType: "style" })
     const basemap = structuredClone(FakeMap.basemap)
     const next = options.transformStyle ? options.transformStyle(previous, basemap) : basemap
     this.sources = Object.fromEntries(

@@ -112,6 +112,8 @@ describe("<TicoMap />", () => {
     expect(map.options).toMatchObject({ center: [10, 20], zoom: 4, minZoom: 2, maxZoom: 8 })
     const other = await render(<TicoMap key="b" theme="light" zoom={6} maxZoom={9} mapOptions={{ zoom: 4, maxZoom: 8 }} />)
     expect(other.options).toMatchObject({ zoom: 6, maxZoom: 9 })
+    const objectCenter = await render(<TicoMap key="c" theme="light" mapOptions={{ center: { lng: 10, lat: 20 } }} />)
+    expect(objectCenter.options).toMatchObject({ center: [10, 20], zoom: 12 })
   })
 
   it("keeps rings through a theme swap", async () => {

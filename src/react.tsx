@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
-import type { ControlPosition, GeoJSONSource, Map as MapLibreMap, MapOptions } from "maplibre-gl"
+import type { ControlPosition, GeoJSONSource, LngLatLike, Map as MapLibreMap, MapOptions } from "maplibre-gl"
 import {
   createTicoMap,
   geodesicRing,
@@ -74,6 +74,14 @@ const DEFAULT_COLOR = "#2563eb"
 const RING_ID = "tico-map-rings"
 const DEFAULT_FIT = { padding: 40, maxZoom: 15 }
 const FILL: CSSProperties = { position: "absolute", inset: 0 }
+
+/** `[lng, lat]` from any MapLibre `LngLatLike` form. */
+function toLngLat(value: LngLatLike | undefined): [number, number] | undefined {
+  if (value == null) return undefined
+  if (Array.isArray(value)) return [value[0], value[1]]
+  if ("lng" in value) return [value.lng, value.lat]
+  return [value.lon, value.lat]
+}
 
 function labelText(label: TicoMapPin["label"]): string {
   if (label == null) return ""
@@ -255,7 +263,7 @@ export function TicoMap(props: TicoMapProps) {
     const extra = p.mapOptions ?? {}
     const first = firstPins.current[0]
     // Top-level props win, then mapOptions, then the first pin / a world view.
-    const given = p.center ?? (extra.center as [number, number] | undefined)
+    const given = toLngLat(p.center ?? extra.center)
     const center: [number, number] | undefined =
       given && isValidLngLat(given[0], given[1]) ? given : first ? [first.lng, first.lat] : undefined
     const defined = <T,>(value: T | undefined, fallback: T | undefined) => (value === undefined ? fallback : value)

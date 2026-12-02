@@ -9,7 +9,7 @@ import type {
   TransformStyleFunction,
 } from "maplibre-gl"
 import { keepAttributionCollapsed } from "./attribution"
-import { maplibre } from "./maplibre"
+import { mapLibreModule } from "./maplibre"
 import { registerTicoProtocol } from "./protocol"
 import { ticoGlobal, type TicoMapLibreClasses } from "./state"
 import {
@@ -34,7 +34,7 @@ const LIVE_MAP_WARNING = 8
 export function ticoMapLibre(): TicoMapLibreClasses {
   const testing = ticoGlobal().testing
   if (testing) return testing.classes
-  const { Map, Marker, Popup, LngLatBounds, NavigationControl } = maplibre
+  const { Map, Marker, Popup, LngLatBounds, NavigationControl } = mapLibreModule()
   return { Map, Marker, Popup, LngLatBounds, NavigationControl }
 }
 
@@ -181,6 +181,10 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   let destroyed = false
   let counted = false
   let styleLoaded = false
+  /** The style URL we asked MapLibre to load and that hasn't loaded yet, if any. */
+  let loadingUrl: string | null = null
+  /** A style loaded without our transform (a recovery), so its basemap ids come from the map. */
+  let captureBase = false
   /** The sources and layers of the basemap style in use, so a swap can tell them from the app's. */
   let base: BasemapIds = EMPTY_BASE
   let pendingFit: { bounds: LngLatBoundsLike; options?: FitBoundsOptions } | null = null
@@ -278,11 +282,18 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     return merged
   }
 
-  const loadStyle = (target: MapLibreMap, url: string) => {
+  /**
+   * One style load at a time: MapLibre queues a transformed swap behind the style still loading, so
+   * a failed in-between style would strand the latest choice. Newer choices wait in `styleUrl`.
+   */
+  const loadStyle = (target: MapLibreMap, url: string, recovering = false) => {
     styleLoaded = false
+    loadingUrl = url
+    captureBase = recovering
     // A full rebuild (not a diff) always ends in `style.load`, on MapLibre 5 and 6 alike, so
     // whenStyleReady() and the error rules below never wait on a diff that changed nothing.
-    target.setStyle(url, { diff: false, transformStyle: swapTransform })
+    // A recovery skips transforms: MapLibre would queue one behind the failed (never-loading) style.
+    target.setStyle(url, recovering ? { diff: false, transformStyle: undefined } : { diff: false, transformStyle: swapTransform })
   }
 
   const applyTheme = () => {
@@ -291,7 +302,8 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     const url = ticoMapStyleUrl(resolved, baseUrl)
     if (url === styleUrl) return
     styleUrl = url
-    if (map) loadStyle(map, url)
+    // While a style is loading, the newest choice is picked up when it finishes.
+    if (map && loadingUrl == null) loadStyle(map, url)
   }
 
   // `auto` follows the device setting live, until an explicit setTheme().
@@ -394,6 +406,8 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
       container,
       // The style is set below, through the same transform every theme swap uses.
       attributionControl: attributionControl === false ? false : { compact: true, ...attributionControl },
+      // MapLibre applies this to a `map.setStyle()` the app calls itself, as it would without us.
+      transformStyle: userTransform,
     })
   } catch (err) {
     failed = true
@@ -424,14 +438,32 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   }
   if (compact) mapCleanups.push(keepAttributionCollapsed(container))
 
+  // Any style starting to load (ours, or a `map.setStyle()` the app calls) makes readiness wait.
+  created.on("styledataloading", () => {
+    if (map === created) styleLoaded = false
+  })
+
   created.on("style.load", () => {
     if (map !== created) return
+    if (captureBase) base = basemapIds(created.getStyle())
+    captureBase = false
+    const loaded = loadingUrl
+    loadingUrl = null
+    // The theme changed while this style loaded: go straight on to the newest one.
+    if (loaded != null && loaded !== styleUrl) {
+      loadStyle(created, styleUrl)
+      return
+    }
     styleLoaded = true
     for (const waiter of [...styleWaiters]) {
-      // A waiter may destroy the map or cancel a later waiter.
+      // A waiter may destroy the map, start another style, or cancel a later waiter.
       if (map !== created || !styleLoaded) break
       if (!styleWaiters.delete(waiter)) continue
-      waiter(created)
+      try {
+        waiter(created)
+      } catch (err) {
+        report(err)
+      }
     }
   })
 
@@ -446,6 +478,12 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
     // A style that fails to load (fetch, parse, validation), or a basemap source (not a single
     // tile) that fails, leaves no basemap. Everything else (one tile, an app source) is reported only.
     const fatal = sourceId == null ? !styleLoaded : base.sources.has(sourceId) && tile == null
+    if (fatal && loadingUrl != null && loadingUrl !== styleUrl) {
+      // A style the user has already moved on from failed: load their latest choice instead.
+      report(e.error ?? e)
+      loadStyle(created, styleUrl, true)
+      return
+    }
     if (fatal) fail(e.error ?? e)
     else report(e.error ?? e)
   })

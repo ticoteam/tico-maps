@@ -19,12 +19,15 @@ npm i @tico/maps maplibre-gl
 
 ```ts
 import { createTicoMap } from "@tico/maps"
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url" // Vite; other bundlers: see Worker
 import "maplibre-gl/dist/maplibre-gl.css"
 import "@tico/maps/styles.css"
 
-const tico = createTicoMap({ container: "map", center: [-122.42, 37.77], zoom: 12 })
+const tico = createTicoMap({ container: "map", center: [-122.42, 37.77], zoom: 12, workerUrl })
 tico.setTheme("dark") // later: tico.destroy()
 ```
+
+MapLibre 5 has its worker built in, so you can leave out `workerUrl` there.
 
 `tico.map` is the plain `maplibregl.Map`, so everything in the MapLibre docs works on it.
 
@@ -35,7 +38,7 @@ import { TicoMap } from "@tico/maps/react"
 import "maplibre-gl/dist/maplibre-gl.css"
 import "@tico/maps/styles.css"
 
-<TicoMap className="h-80" theme={theme} pins={pins} rings={rings} fit />
+<TicoMap className="h-80" theme={theme} pins={pins} rings={rings} fit workerUrl={workerUrl} />
 ```
 
 - **Pins** are `{ lng, lat, color?, radius?, text?, label? }`. A pin's label shows on hover, or toggles on tap.
@@ -70,7 +73,7 @@ expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
 
 - **No module mocking.** While the mock is installed, `createTicoMap()` and `<TicoMap />` build fakes: `FakeMap`, `FakeMarker`, `FakePopup` and `FakeLngLatBounds`. The fakes record markers, popups, sources, layers, styles and `fitBounds` calls.
 - **Test the fallback.** `mockTicoMaps({ webgl2: false })` makes the browser look like it has no WebGL2.
-- **Jest:** the fakes ship as CommonJS too. `@tico/maps` and `maplibre-gl` 6 are ESM-only, so let Jest transform them: `transformIgnorePatterns: ["node_modules/(?!(@tico/maps|maplibre-gl|pmtiles)/)"]`.
+- **Jest:** `@tico/maps` and `maplibre-gl` 6 are ESM-only. Tests that load them need Jest's ESM mode (`NODE_OPTIONS=--experimental-vm-modules`), or Vitest. The fakes themselves also ship as CommonJS, so `require("@tico/maps/testing")` works anywhere.
 - **Code that imports `maplibre-gl` directly:** `vi.mock("maplibre-gl", async () => (await import("@tico/maps/testing")).maplibreMock())`.
 - **Your own markers:** build them with `ticoMapLibre().Marker` so they are faked too.
 
@@ -86,6 +89,7 @@ expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
 | `theme` | `"auto"` | `"dark"`, `"light"` or `"auto"`. `auto` follows `prefers-color-scheme` live. |
 | `baseUrl` | `https://maps.tico.dev` | Your own mirror, using the same `/styles/{dark,light}.json` layout. |
 | `workerUrl` | none | MapLibre 6+ worker file once bundled. See [Worker](#worker-maplibre-6). |
+| `transformStyle` | none | MapLibre's style transform. It runs on every Tico style, including theme swaps. |
 | `navigation` | `false` | Zoom buttons. `true` puts them top-left; or pass a position. |
 | `rotation` | `false` | Allows rotating and pitching. |
 | `fallbackText` | `"Map unavailable"` | Shown when WebGL2 is missing or the basemap fails. `false` shows nothing. |
@@ -101,6 +105,8 @@ The returned instance has these members:
 | `setTheme(theme)` | Swaps the basemap. Sources and style layers you added are carried into the new style, in the same order. Markers and popups stay. Feature-state, `addImage()` images and custom WebGL layers are not carried; re-add them in `whenStyleReady()`. A `transformStyle` you pass runs on every style. |
 | `fitTo(bounds, options?)` | `fitBounds`, deferred until the container has a size. Returns a cancel function for a deferred fit. |
 | `whenStyleReady(fn)` | Runs `fn(map)` once the current style has loaded (never after a failure or `destroy()`). Returns a cancel function. |
+
+Change themes with `setTheme()` rather than `map.setStyle()`. Theme changes made while a style is still loading are coalesced: the newest choice loads next.
 | `destroy()` | Stops and removes the map, its observers and listeners. Safe to call twice. |
 
 ### Built in

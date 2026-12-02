@@ -1,6 +1,6 @@
 import type { AddProtocolAction } from "maplibre-gl"
 import { PMTiles, Protocol, ResolvedValueCache } from "pmtiles"
-import { maplibre } from "./maplibre"
+import { mapLibreModule } from "./maplibre"
 import { RangeKeyedSource } from "./range-source"
 import { ticoGlobal } from "./state"
 
@@ -17,7 +17,7 @@ let lastWorkerUrl: string | undefined
  * `workerUrl` points MapLibre 6+ at its worker file once bundled (see the README for your bundler).
  */
 export function registerTicoProtocol(options: { workerUrl?: string } = {}): boolean {
-  const { addProtocol, setWorkerUrl } = maplibre
+  const { addProtocol, setWorkerUrl } = mapLibreModule()
   if (options.workerUrl && options.workerUrl !== lastWorkerUrl) {
     setWorkerUrl(options.workerUrl)
     lastWorkerUrl = options.workerUrl

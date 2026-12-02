@@ -92,16 +92,18 @@ describe("createTicoMap", () => {
       tico.destroy()
     })
 
-    it("auto follows prefers-color-scheme live until an explicit theme is set", () => {
+    it("auto follows prefers-color-scheme live until an explicit theme is set", async () => {
       const scheme = stubColorScheme(false)
       const tico = createTicoMap({ container: el })
       const map = fake(tico)
       expect(tico.theme).toBe("auto")
       expect(map.style).toBe("https://maps.tico.dev/styles/light.json")
+      await maps.settle()
       scheme.set(true)
       expect(map.style).toBe("https://maps.tico.dev/styles/dark.json")
       expect(tico.resolvedTheme).toBe("dark")
       tico.setTheme("light")
+      await maps.settle()
       scheme.set(false)
       scheme.set(true)
       expect(map.style).toBe("https://maps.tico.dev/styles/light.json")
@@ -156,6 +158,59 @@ describe("createTicoMap", () => {
       tico.destroy()
     })
 
+    it("coalesces theme changes made while a style loads, then loads the newest one", async () => {
+      const tico = createTicoMap({ container: el, theme: "light" })
+      const map = fake(tico)
+      tico.setTheme("dark")
+      tico.setTheme("light")
+      tico.setTheme("dark")
+      expect(map.styles).toHaveLength(1)
+      await maps.settle()
+      expect(map.styles).toEqual(["https://maps.tico.dev/styles/light.json", "https://maps.tico.dev/styles/dark.json"])
+      expect(map.isStyleLoaded()).toBe(true)
+      tico.setTheme("light")
+      tico.setTheme("dark")
+      await maps.settle()
+      // light was already loading when dark was chosen: it finishes, then dark loads.
+      expect(map.styles.slice(2)).toEqual(["https://maps.tico.dev/styles/light.json", "https://maps.tico.dev/styles/dark.json"])
+      expect(map.isStyleLoaded()).toBe(true)
+      tico.destroy()
+    })
+
+    it("when a style the user moved on from fails, loads their latest choice instead of failing", async () => {
+      const onError = vi.fn()
+      const tico = createTicoMap({ container: el, theme: "light", onError })
+      const map = fake(tico)
+      await maps.settle()
+      tico.setTheme("dark")
+      tico.setTheme("light")
+      map.fire("error", { error: new Error("503 dark.json") })
+      expect(tico.ok).toBe(true)
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(map.style).toBe("https://maps.tico.dev/styles/light.json")
+      const ready = vi.fn()
+      tico.whenStyleReady(ready)
+      await maps.settle()
+      expect(ready).toHaveBeenCalledTimes(1)
+      // A failure of the style the user does want is still fatal.
+      tico.setTheme("dark")
+      map.fire("error", { error: new Error("503 dark.json") })
+      expect(tico.ok).toBe(false)
+    })
+
+    it("a map.setStyle() the app calls itself makes whenStyleReady wait for it", async () => {
+      const tico = createTicoMap({ container: el, theme: "light" })
+      const map = fake(tico)
+      await maps.settle()
+      map.setStyle("https://example.com/custom.json")
+      const ready = vi.fn()
+      tico.whenStyleReady(ready)
+      expect(ready).not.toHaveBeenCalled()
+      await maps.settle()
+      expect(ready).toHaveBeenCalledTimes(1)
+      tico.destroy()
+    })
+
     it("a fast swap during the first load still records the basemap", async () => {
       const tico = createTicoMap({ container: el, theme: "light" })
       const map = fake(tico)
@@ -176,6 +231,20 @@ describe("createTicoMap", () => {
       tico.whenStyleReady(second)
       await maps.settle()
       expect(second).not.toHaveBeenCalled()
+    })
+
+    it("one throwing waiter doesn't strand the others", async () => {
+      const onError = vi.fn()
+      const tico = createTicoMap({ container: el, onError })
+      const later = vi.fn()
+      tico.whenStyleReady(() => {
+        throw new Error("app bug")
+      })
+      tico.whenStyleReady(later)
+      await maps.settle()
+      expect(later).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "app bug" }))
+      tico.destroy()
     })
 
     it("a waiter can cancel a later one", async () => {
