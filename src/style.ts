@@ -23,10 +23,14 @@ export function resolveTheme(theme: TicoMapTheme): TicoResolvedTheme {
   return darkSchemeQuery()?.matches ? "dark" : "light"
 }
 
-/** A host with surrounding whitespace and trailing slashes removed; blank means the default host. */
+/**
+ * A host with surrounding whitespace and trailing slashes removed. Blank means the default host;
+ * `/` means this site's root, so its styles load from `/styles/{theme}.json`.
+ */
 export function normalizeBaseUrl(baseUrl?: string | null): string {
-  const trimmed = (baseUrl ?? "").trim().replace(/\/+$/, "")
-  return trimmed || TICO_MAPS_DEFAULT_URL
+  const trimmed = (baseUrl ?? "").trim()
+  if (!trimmed) return TICO_MAPS_DEFAULT_URL
+  return trimmed.replace(/\/+$/, "")
 }
 
 /**

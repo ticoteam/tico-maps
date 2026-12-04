@@ -17,6 +17,12 @@ describe("ticoMapStyleUrl", () => {
     )
   })
 
+  it("loads from this site's root for a root-relative base URL", () => {
+    expect(ticoMapStyleUrl("dark", "/")).toBe("/styles/dark.json")
+    expect(ticoMapStyleUrl("light", " // ")).toBe("/styles/light.json")
+    expect(ticoMapStyleUrl("dark", "/maps/")).toBe("/maps/styles/dark.json")
+  })
+
   it("falls back to the default host for a blank base URL", () => {
     expect(ticoMapStyleUrl("light", "   ")).toBe("https://maps.tico.dev/styles/light.json")
     expect(ticoMapStyleUrl("light", "")).toBe("https://maps.tico.dev/styles/light.json")

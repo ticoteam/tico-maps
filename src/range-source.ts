@@ -21,7 +21,8 @@ interface SharedRange {
  * - Callers sharing a fetch each get their own copy of the bytes (MapLibre transfers tile buffers).
  * - One caller aborting only cancels the fetch when nobody else is still waiting on it.
  * - A range whose cached copy is stale (ETag mismatch) is refetched from the CDN once before the
- *   archive is reported as changed; after that, reads skip the browser cache.
+ *   archive is reported as changed; after that, reads skip the browser cache. Reads of that range
+ *   made meanwhile share the one refetch, and the rejected response stops downloading at once.
  */
 export class RangeKeyedSource implements Source {
   private readonly url: string
@@ -71,33 +72,42 @@ export class RangeKeyedSource implements Source {
     // A `#fragment` must stay out of the request URL, or the range key would land in the fragment.
     const base = this.url.split("#")[0] ?? this.url
     const rangeUrl = `${base}${base.includes("?") ? "&" : "?"}r=${offset}-${length}`
-    const fetchRange = (reload: boolean) => {
-      const range = new FetchSource(rangeUrl)
-      range.mustReload = reload
-      return range.getBytes(offset, length, entry.controller.signal, etag)
-    }
+    // The request has its own controller: it stops when every waiter has left, and as soon as its
+    // response is rejected, so a stale or oversized body stops downloading even while a retry runs.
+    const request = new AbortController()
+    const stopRequest = () => request.abort()
+    entry.controller.signal.addEventListener("abort", stopRequest, { once: true })
+    const range = new FetchSource(rangeUrl)
     const reloaded = this.mustReload
+    range.mustReload = reloaded
     const finish = (settle: (waiter: RangeWaiter) => void) => {
       if (this.inFlight.get(key) === entry) this.inFlight.delete(key)
+      // Settle a snapshot: a waiter's callback may start (or join) another read of this range.
       const waiters = [...entry.waiters]
       entry.waiters.clear()
       for (const waiter of waiters) settle(waiter)
     }
-    fetchRange(reloaded)
+    range
+      .getBytes(offset, length, request.signal, etag)
+      .finally(() => entry.controller.signal.removeEventListener("abort", stopRequest))
       .catch((err: unknown) => {
+        request.abort()
         if (reloaded || !(err instanceof EtagMismatch)) throw err
         this.mustReload = true
+        if (this.inFlight.get(key) === entry) this.inFlight.delete(key)
         // Each range is its own browser-cache entry, so one can be stale while the header is
-        // fresh: refetch it from the CDN once before reporting the archive as changed.
-        return fetchRange(true)
+        // fresh: refetch it from the CDN once before reporting the archive as changed. Going through
+        // getBytes in reload mode joins a reload of this range already in flight (or starts one
+        // later reads join), and gives up once every waiter here has left.
+        return this.getBytes(offset, length, entry.controller.signal, etag)
       })
       .then(
         (resp) => {
+          // MapLibre transfers tile buffers to its worker, so callers sharing a range each get a copy.
           const shared = entry.waiters.size > 1
           finish((waiter) => waiter.resolve(shared ? { ...resp, data: resp.data.slice(0) } : resp))
         },
         (err: unknown) => {
-          // Stop the body too (e.g. a server that ignored Range and is sending the whole archive).
           entry.controller.abort()
           finish((waiter) => waiter.reject(err))
         },

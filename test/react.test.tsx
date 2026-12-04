@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TicoMap, type TicoMapPin, type TicoMapRing } from "../src/react"
 import { mockTicoMaps, type FakeMap, type TicoMapsMock } from "../src/testing"
-import { setSize } from "./helpers"
+import { mapLibreStyleQueue, setSize } from "./helpers"
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -121,6 +121,60 @@ describe("<TicoMap />", () => {
     await render(<TicoMap rings={rings} theme="dark" />)
     expect(map.getLayer("tico-map-rings")).toBeDefined()
     expect(map.getSource("tico-map-rings")).toBeDefined()
+  })
+
+  it("keeps rings through a theme swap that hangs, then fails and rolls back", async () => {
+    const onError = vi.fn()
+    const map = await render(<TicoMap rings={rings} theme="light" onError={onError} />)
+    const queue = mapLibreStyleQueue(map)
+    queue.hang("https://maps.tico.dev/styles/dark.json")
+    await render(<TicoMap rings={rings} theme="dark" onError={onError} />)
+    act(() => {
+      map.fire("error", { error: new Error("503 dark.json") })
+    })
+    await act(() => maps.settle())
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(map.getLayer("background")).toBeDefined()
+    expect(map.getLayer("tico-map-rings")).toBeDefined()
+    const data = map.getSource("tico-map-rings")!.data as { features: unknown[] }
+    expect(data.features).toHaveLength(1)
+  })
+
+  it("draws rings again after a style that arrives without them", async () => {
+    const map = await render(<TicoMap rings={rings} theme="light" />)
+    act(() => {
+      map.setStyle("https://example.com/custom.json")
+    })
+    expect(map.getLayer("tico-map-rings")).toBeUndefined()
+    await act(() => maps.settle())
+    expect(map.getLayer("tico-map-rings")).toBeDefined()
+    // Newer rings are the ones drawn after the next style.
+    const moved: TicoMapRing[] = [{ lng: 1, lat: 1, radiusMeters: 500 }, ...rings]
+    await render(<TicoMap rings={moved} theme="light" />)
+    act(() => {
+      map.setStyle("https://example.com/other.json")
+    })
+    await act(() => maps.settle())
+    expect((map.getSource("tico-map-rings")!.data as { features: unknown[] }).features).toHaveLength(2)
+  })
+
+  it("draws rings again after a style diff that dropped them (style.load without styledataloading)", async () => {
+    const map = await render(<TicoMap rings={rings} theme="light" />)
+    act(() => {
+      map.removeLayer("tico-map-rings")
+      map.removeSource("tico-map-rings")
+      map.fire("style.load")
+    })
+    expect(map.getLayer("tico-map-rings")).toBeDefined()
+  })
+
+  it("draws the ring layer again after a style diff that kept only its source", async () => {
+    const map = await render(<TicoMap rings={rings} theme="light" />)
+    act(() => {
+      map.removeLayer("tico-map-rings")
+      map.fire("style.load")
+    })
+    expect(map.getLayer("tico-map-rings")).toBeDefined()
   })
 
   it("switches theme without recreating the map or losing pins", async () => {

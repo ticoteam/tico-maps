@@ -144,12 +144,11 @@ function ringData(rings: TicoMapRing[]): RingData {
 function upsertRings(map: MapLibreMap, rings: TicoMapRing[]): void {
   const data = ringData(rings)
   const source = map.getSource(RING_ID) as GeoJSONSource | undefined
-  if (source) {
-    source.setData(data)
-    return
-  }
-  if (rings.length === 0) return
-  map.addSource(RING_ID, { type: "geojson", data })
+  if (source) source.setData(data)
+  else if (rings.length > 0) map.addSource(RING_ID, { type: "geojson", data })
+  else return
+  // A style diff can drop the layer and keep its source.
+  if (map.getLayer(RING_ID)) return
   map.addLayer({
     id: RING_ID,
     type: "line",
@@ -249,10 +248,24 @@ export function TicoMap(props: TicoMapProps) {
     }
   }, [tico, pins, rings, fitPadding, fitMaxZoom])
 
-  // Rings need the style loaded before a source can be added; theme switches carry them over.
+  // Rings need the style loaded before a source can be added. Theme swaps carry them over; they
+  // are drawn again after every later style too (a swap that rolled back, or the app's own
+  // `map.setStyle()`, a diff included), so a style that arrives without them never leaves them out.
   useEffect(() => {
-    if (!tico?.map) return
-    return tico.whenStyleReady((map) => upsertRings(map, rings))
+    const map = tico?.map
+    if (!tico || !map) return
+    const draw = (loaded: MapLibreMap) => upsertRings(loaded, rings)
+    let cancel = tico.whenStyleReady(draw)
+    // Registered after createTicoMap's own listener, so readiness is already up to date here.
+    const redraw = () => {
+      cancel()
+      cancel = tico.whenStyleReady(draw)
+    }
+    map.on("style.load", redraw)
+    return () => {
+      cancel()
+      map.off("style.load", redraw)
+    }
   }, [tico, rings])
 
   // Create the map. Declared last so, on unmount, the effects above clean up before it is removed.

@@ -87,7 +87,7 @@ expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
 |---|---|---|
 | `container` | required | An element, or its id. Give it a size. |
 | `theme` | `"auto"` | `"dark"`, `"light"` or `"auto"`. `auto` follows `prefers-color-scheme` live. |
-| `baseUrl` | `https://maps.tico.dev` | Your own mirror, using the same `/styles/{dark,light}.json` layout. |
+| `baseUrl` | `https://maps.tico.dev` | Your own mirror, using the same `/styles/{dark,light}.json` layout. `/` means your own site's root. |
 | `workerUrl` | none | MapLibre 6+ worker file once bundled. See [Worker](#worker-maplibre-6). |
 | `transformStyle` | none | MapLibre's style transform. It runs on every Tico style, including theme swaps. |
 | `navigation` | `false` | Zoom buttons. `true` puts them top-left; or pass a position. |
@@ -105,15 +105,15 @@ The returned instance has these members:
 | `setTheme(theme)` | Swaps the basemap. Sources and style layers you added are carried into the new style, in the same order. Markers and popups stay. Feature-state, `addImage()` images and custom WebGL layers are not carried; re-add them in `whenStyleReady()`. A `transformStyle` you pass runs on every style. |
 | `fitTo(bounds, options?)` | `fitBounds`, deferred until the container has a size. Returns a cancel function for a deferred fit. |
 | `whenStyleReady(fn)` | Runs `fn(map)` once the current style has loaded (never after a failure or `destroy()`). Returns a cancel function. |
-
-Change themes with `setTheme()` rather than `map.setStyle()`. Theme changes made while a style is still loading are coalesced: the newest choice loads next.
 | `destroy()` | Stops and removes the map, its observers and listeners. Safe to call twice. |
+
+Change themes with `setTheme()` rather than `map.setStyle()`. A theme change made while a style is still loading replaces it at once, so a style request that hangs never holds the newest choice back. If a theme's style fails to load, the map goes back to the last style that loaded, from a copy kept in memory (your sources and layers included, no new request), and reports the error; `theme` keeps the theme you asked for, so asking again retries it. The fallback shows only when no style has loaded yet, or when the basemap archive itself fails.
 
 ### Built in
 
-- **`pmtiles://` protocol.** It is registered once per page. Each byte range is fetched at its own URL (`?r=offset-length`), so the browser caches ranges separately and parallel tile reads stop queuing behind each other. Identical reads in flight share one fetch: each caller gets its own copy of the buffer, and the fetch is cancelled only when every caller has aborted. A stale cached range is refetched once.
-- **Credit.** It starts folded to an 18px see-through "i". It stays folded, even when MapLibre tries to reopen it, until the user clicks it.
-- **WebGL2 check.** It runs once and the result is cached. Without WebGL2, the container shows a quiet panel and nothing throws.
+- **`pmtiles://` protocol.** It is registered once per page. Each byte range is fetched at its own URL (`?r=offset-length`), so the browser caches ranges separately and parallel tile reads stop queuing behind each other. Identical reads in flight share one fetch: each caller gets its own copy of the buffer, and the fetch is cancelled only when every caller has aborted. A stale cached range is refetched once, and reads of it meanwhile share that refetch.
+- **Credit.** It starts folded to an 18px see-through "i". It stays folded, even when MapLibre tries to reopen it, until the user clicks it. After that it opens and closes as MapLibre's own toggle says, and when a map drag folds it, `<details open>` goes too, so screen readers hear what is drawn.
+- **WebGL2 check.** A yes is cached, so a working browser checks once. A no is checked again for each new map, so a page that briefly ran out of WebGL contexts recovers. Without WebGL2, the container shows a quiet panel and nothing throws.
 - **Container size.** A `ResizeObserver` keeps the map sized to its container. `fitTo` waits while the container is 0×0, for example in a hidden tab.
 - **Missing sprite icons** get a transparent placeholder instead of console warnings.
 - **Leak warning.** You get a one-time warning when more than 8 maps are alive on a page. Browsers cap WebGL contexts at about 16.

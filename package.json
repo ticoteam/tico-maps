@@ -1,6 +1,6 @@
 {
   "name": "@ticodev/maps",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Free vector maps for MapLibre: PMTiles basemap, light/dark/auto themes, quiet attribution, WebGL2 fallback, React component and test mocks. No API key, no billing.",
   "license": "MIT",
   "author": "Tico",

@@ -54,3 +54,53 @@ export function setSize(el: HTMLElement, width: number, height: number) {
   Object.defineProperty(el, "clientWidth", { configurable: true, get: () => width })
   Object.defineProperty(el, "clientHeight", { configurable: true, get: () => height })
 }
+
+interface StyleSwap {
+  diff?: boolean
+  transformStyle?: (previous: unknown, next: unknown) => unknown
+}
+
+/**
+ * Makes a fake map follow MapLibre's rule that a transformed `setStyle()` waits until the current
+ * style has loaded (a replaced style drops what waited on it, and the map never hears the load of a
+ * style that a queued swap replaces), and lets a test hang a style URL: it never loads.
+ */
+export function mapLibreStyleQueue(map: {
+  styles: unknown[]
+  style: unknown
+  setStyle(style: unknown, options?: StyleSwap): unknown
+  fire(type: string, data?: Record<string, unknown>): unknown
+}) {
+  const hung = new Set<unknown>()
+  const setStyle = map.setStyle.bind(map)
+  const fire = map.fire.bind(map)
+  let loaded = map.styles.length === 0
+  let queued: (() => void)[] = []
+  map.setStyle = (style: unknown, options: StyleSwap = {}) => {
+    if (options.transformStyle && map.styles.length > 0 && !loaded) {
+      queued.push(() => map.setStyle(style, options))
+      return map
+    }
+    queued = []
+    loaded = false
+    return setStyle(style, options)
+  }
+  map.fire = (type: string, data?: Record<string, unknown>) => {
+    if (type === "style.load") {
+      if (hung.has(map.style)) return map
+      loaded = true
+      if (queued.length > 0) {
+        const run = queued
+        queued = []
+        for (const swap of run) swap()
+        return map
+      }
+    }
+    return fire(type, data)
+  }
+  return {
+    hang: (url: string) => hung.add(url),
+    release: (url: string) => hung.delete(url),
+    queuedCount: () => queued.length,
+  }
+}

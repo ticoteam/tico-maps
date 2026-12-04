@@ -25,6 +25,17 @@ function toTuple(input: LngLatInput): LngLatTuple {
   return [input.lon, input.lat]
 }
 
+/** A deep copy of plain JSON; other objects (a canvas source's `<canvas>`) are kept as is. */
+function copyJson<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyJson) as T
+  if (value && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) return value
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJson(item)])) as T
+  }
+  return value
+}
+
 /** A tiny event emitter matching MapLibre's `on`/`off`/`once`/`fire`. */
 class FakeEvented {
   private listeners = new Map<string, Set<Listener>>()
@@ -267,9 +278,9 @@ const noopHandler = () => ({ enable() {}, disable() {}, disableRotation() {}, en
 
 /**
  * A fake `maplibregl.Map`. Each `setStyle()` (or a `style` option) fires `style.load` on a
- * microtask, and `load` after the first; `await map.ready()` waits for it. A `transformStyle`
- * runs against an empty basemap, so the sources and layers it returns are what the map keeps, as
- * in MapLibre. It records markers, popups, sources, layers, controls, styles and `fitBounds` calls.
+ * microtask, and `load` after the first; `await map.ready()` waits for it. A style URL loads a
+ * fake basemap and a style object is used as given; a `transformStyle` runs on that, and the
+ * sources and layers it returns are what the map keeps, as in MapLibre. It records markers, popups, sources, layers, controls, styles and `fitBounds` calls.
  */
 export class FakeMap extends FakeEvented {
   /** What every fake style "fetch" returns: one vector source and a background layer. */
@@ -338,7 +349,11 @@ export class FakeMap extends FakeEvented {
     this.styles.push(style)
     this.styleLoaded = false
     this.fire("styledataloading", { dataType: "style" })
-    const basemap = structuredClone(FakeMap.basemap)
+    // A style object is used as given; a URL "fetches" the fake basemap.
+    const given = style as { layers?: unknown } | null
+    const basemap = copyJson(
+      given && typeof given === "object" && Array.isArray(given.layers) ? (given as typeof FakeMap.basemap) : FakeMap.basemap,
+    )
     const next = options.transformStyle ? options.transformStyle(previous, basemap) : basemap
     this.sources = Object.fromEntries(
       Object.entries((next?.sources ?? {}) as Record<string, Record<string, unknown>>).map(([id, spec]) => [

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { StyleSpecification } from "maplibre-gl"
 import { carryOverlays, createTicoMap } from "../src/create"
 import { mockTicoMaps, type FakeMap, type TicoMapsMock } from "../src/testing"
-import { setSize, stubColorScheme } from "./helpers"
+import { mapLibreStyleQueue, setSize, stubColorScheme } from "./helpers"
 
 let maps: TicoMapsMock
 let el: HTMLDivElement
@@ -21,6 +21,17 @@ afterEach(() => {
 })
 
 const fake = (tico: { map: unknown }) => tico.map as unknown as FakeMap
+const LIGHT = "https://maps.tico.dev/styles/light.json"
+const DARK = "https://maps.tico.dev/styles/dark.json"
+/** The style URLs a map was asked for, without placeholders. */
+const urls = (map: FakeMap) => map.styles.filter((style) => typeof style === "string")
+
+/** App overlays: one layer under the basemap, one on top. */
+function addRings(map: FakeMap) {
+  map.addSource("rings", { type: "geojson", data: { type: "FeatureCollection", features: [] } })
+  map.addLayer({ id: "rings-under", type: "line", source: "rings" }, "background")
+  map.addLayer({ id: "rings", type: "line", source: "rings" })
+}
 
 describe("createTicoMap", () => {
   it("creates a map on the theme's style with quiet defaults", () => {
@@ -47,6 +58,11 @@ describe("createTicoMap", () => {
     expect(fake(tico).style).toBe("https://mirror.example/styles/light.json")
     expect(() => createTicoMap({ container: "missing" })).toThrow(/no element/)
     tico.destroy()
+    const root = createTicoMap({ container: el, theme: "dark", baseUrl: "/" })
+    expect(fake(root).style).toBe("/styles/dark.json")
+    root.setTheme("light")
+    expect(root.styleUrl).toBe("/styles/light.json")
+    root.destroy()
   })
 
   it("folds the compact credit on creation (class and <details open>)", () => {
@@ -158,44 +174,388 @@ describe("createTicoMap", () => {
       tico.destroy()
     })
 
-    it("coalesces theme changes made while a style loads, then loads the newest one", async () => {
+    it("a theme change made while a style loads replaces it with the newest choice at once", async () => {
       const tico = createTicoMap({ container: el, theme: "light" })
       const map = fake(tico)
       tico.setTheme("dark")
       tico.setTheme("light")
       tico.setTheme("dark")
-      expect(map.styles).toHaveLength(1)
+      expect(urls(map)).toEqual([LIGHT, DARK, LIGHT, DARK])
       await maps.settle()
-      expect(map.styles).toEqual(["https://maps.tico.dev/styles/light.json", "https://maps.tico.dev/styles/dark.json"])
+      expect(map.style).toBe(DARK)
       expect(map.isStyleLoaded()).toBe(true)
-      tico.setTheme("light")
-      tico.setTheme("dark")
-      await maps.settle()
-      // light was already loading when dark was chosen: it finishes, then dark loads.
-      expect(map.styles.slice(2)).toEqual(["https://maps.tico.dev/styles/light.json", "https://maps.tico.dev/styles/dark.json"])
-      expect(map.isStyleLoaded()).toBe(true)
+      expect(tico.resolvedTheme).toBe("dark")
       tico.destroy()
     })
 
-    it("when a style the user moved on from fails, loads their latest choice instead of failing", async () => {
-      const onError = vi.fn()
-      const tico = createTicoMap({ container: el, theme: "light", onError })
-      const map = fake(tico)
-      await maps.settle()
-      tico.setTheme("dark")
-      tico.setTheme("light")
-      map.fire("error", { error: new Error("503 dark.json") })
-      expect(tico.ok).toBe(true)
-      expect(onError).toHaveBeenCalledTimes(1)
-      expect(map.style).toBe("https://maps.tico.dev/styles/light.json")
-      const ready = vi.fn()
-      tico.whenStyleReady(ready)
-      await maps.settle()
-      expect(ready).toHaveBeenCalledTimes(1)
-      // A failure of the style the user does want is still fatal.
-      tico.setTheme("dark")
-      map.fire("error", { error: new Error("503 dark.json") })
-      expect(tico.ok).toBe(false)
+    describe("a style request that hangs", () => {
+      it("never holds a later theme change back, and the app's overlays survive", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        addRings(map)
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        const ready = vi.fn()
+        tico.whenStyleReady(ready)
+        await maps.settle()
+        expect(ready).not.toHaveBeenCalled()
+        tico.setTheme("light")
+        await maps.settle()
+        expect(map.style).toBe(LIGHT)
+        expect(ready).toHaveBeenCalledTimes(1)
+        expect(Object.keys(map.sources)).toEqual(["protomaps", "rings"])
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        expect(tico.ok).toBe(true)
+        tico.destroy()
+      })
+
+      it("rapid changes after it all land on the newest choice, with the overlays from before the first", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        addRings(map)
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        tico.setTheme("light")
+        queue.hang(LIGHT)
+        tico.setTheme("dark")
+        await maps.settle()
+        tico.setTheme("light")
+        await maps.settle()
+        tico.setTheme("dark")
+        expect(queue.queuedCount()).toBe(1)
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        expect(map.isStyleLoaded()).toBe(true)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        expect(tico.resolvedTheme).toBe("dark")
+        tico.destroy()
+      })
+
+      it("a hung first load doesn't wedge the map either", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        queue.hang(LIGHT)
+        await maps.settle()
+        const ready = vi.fn()
+        tico.whenStyleReady(ready)
+        tico.setTheme("dark")
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        expect(ready).toHaveBeenCalledTimes(1)
+        // Its basemap is recorded: an archive failure is still fatal.
+        map.fire("error", { error: new Error("archive"), sourceId: "protomaps" })
+        expect(tico.ok).toBe(false)
+      })
+
+      it("a theme chosen from a styledataloading listener mid-swap is the one that ends up shown", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        map.once("styledataloading", () => tico.setTheme("dark"))
+        tico.setTheme("light")
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        expect(tico.resolvedTheme).toBe("dark")
+        tico.destroy()
+      })
+
+      it("an app's own style that replaces a queued theme swap still counts as ready", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        tico.setTheme("light")
+        map.setStyle({ version: 8, sources: {}, layers: [{ id: "custom", type: "background" }] }, { diff: false })
+        const ready = vi.fn()
+        tico.whenStyleReady(ready)
+        await maps.settle()
+        expect(ready).toHaveBeenCalledTimes(1)
+        expect(map.layers.map((l) => l.id)).toEqual(["custom"])
+        tico.destroy()
+      })
+
+      it("a replaced swap that MapLibre still runs later is followed by the theme chosen since", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        addRings(map)
+        const setStyle = vi.spyOn(map, "setStyle")
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        tico.setTheme("light")
+        const lightSwap = setStyle.mock.calls.find(([style]) => style === LIGHT)!
+        queue.release(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        // MapLibre runs the queued light swap after all (its placeholder fired style.load anyway).
+        map.setStyle(LIGHT, lightSwap[1])
+        const ready = vi.fn()
+        tico.whenStyleReady(ready)
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        expect(ready).toHaveBeenCalledTimes(1)
+        expect(tico.styleUrl).toBe(DARK)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        tico.destroy()
+      })
+
+      it("a destroy() from styledataloading during a replacing swap starts nothing more", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        map.once("styledataloading", () => tico.destroy())
+        tico.setTheme("light")
+        expect(urls(map)).toEqual([LIGHT, DARK])
+      })
+
+      it("a theme chosen while setStyle() runs waits for it, then replaces it", async () => {
+        const tico = createTicoMap({ container: el, theme: "light" })
+        const map = fake(tico)
+        await maps.settle()
+        let depth = 0
+        let deepest = 0
+        const setStyle = map.setStyle.bind(map)
+        map.setStyle = ((style: unknown, options?: object) => {
+          depth += 1
+          deepest = Math.max(deepest, depth)
+          try {
+            return setStyle(style, options)
+          } finally {
+            depth -= 1
+          }
+        }) as typeof map.setStyle
+        map.once("styledataloading", () => tico.setTheme("light"))
+        tico.setTheme("dark")
+        expect(deepest).toBe(1)
+        await maps.settle()
+        expect(map.style).toBe(LIGHT)
+        expect(tico.resolvedTheme).toBe("light")
+        tico.destroy()
+      })
+
+      it("runs the app's transformStyle on the replacing style, with the last loaded style as previous", async () => {
+        const seen: unknown[] = []
+        const userTransform = vi.fn((previous: StyleSpecification | undefined, next: StyleSpecification) => {
+          seen.push(previous?.layers.map((l) => l.id))
+          return { ...next, glyphs: "https://fonts.example/{fontstack}/{range}.pbf" }
+        })
+        const tico = createTicoMap({ container: el, theme: "light", transformStyle: userTransform })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        addRings(map)
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        tico.setTheme("light")
+        await maps.settle()
+        expect(seen).toEqual([undefined, ["rings-under", "background", "rings"], ["rings-under", "background", "rings"]])
+        expect(map.getStyle().layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        tico.destroy()
+      })
+    })
+
+    describe("a theme swap that fails", () => {
+      it("rolls back to the last style that loaded, keeps the overlays, and can be retried", async () => {
+        const onError = vi.fn()
+        const tico = createTicoMap({ container: el, theme: "light", onError })
+        const map = fake(tico)
+        await maps.settle()
+        addRings(map)
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        expect(tico.ok).toBe(true)
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "503 dark.json" }))
+        // From the copy of the loaded style: no request, so a style host that is down can't take it.
+        expect(urls(map)).toEqual([LIGHT, DARK])
+        expect(tico.theme).toBe("dark")
+        expect(tico.resolvedTheme).toBe("light")
+        expect(tico.styleUrl).toBe(LIGHT)
+        expect(el.getAttribute("data-tico-theme")).toBe("light")
+        const ready = vi.fn()
+        tico.whenStyleReady(ready)
+        await maps.settle()
+        expect(ready).toHaveBeenCalledTimes(1)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        // Asking again retries it.
+        tico.setTheme("dark")
+        await maps.settle()
+        expect(map.style).toBe(DARK)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        tico.destroy()
+      })
+
+      it("rolls back after replacing a hung swap too", async () => {
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => {} })
+        const map = fake(tico)
+        const queue = mapLibreStyleQueue(map)
+        await maps.settle()
+        addRings(map)
+        queue.hang(DARK)
+        tico.setTheme("dark")
+        await maps.settle()
+        tico.setTheme("light")
+        tico.setTheme("dark")
+        await maps.settle()
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(tico.ok).toBe(true)
+        expect(tico.resolvedTheme).toBe("light")
+        // light, queued behind a placeholder, was dropped when dark replaced it.
+        expect(urls(map)).toEqual([LIGHT, DARK, DARK])
+        expect(map.isStyleLoaded()).toBe(true)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        tico.destroy()
+      })
+
+      it("keeps rolling back through repeated failures, then still fails on a broken archive", async () => {
+        const onError = vi.fn()
+        const tico = createTicoMap({ container: el, theme: "light", onError })
+        const map = fake(tico)
+        await maps.settle()
+        addRings(map)
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        tico.setTheme("auto")
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(tico.ok).toBe(true)
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        // The rolled-back style keeps the basemap's ids: an archive failure is still fatal.
+        map.fire("error", { error: new Error("archive"), sourceId: "protomaps" })
+        expect(tico.ok).toBe(false)
+      })
+
+      it("a transform that changes its previous style can't change the rollback copy", async () => {
+        const tico = createTicoMap({
+          container: el,
+          theme: "light",
+          onError: () => {},
+          transformStyle: (previous, next) => {
+            previous?.layers.splice(0)
+            return next
+          },
+        })
+        const map = fake(tico)
+        await maps.settle()
+        addRings(map)
+        const setStyle = vi.spyOn(map, "setStyle")
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(map.layers.map((l) => l.id)).toEqual(["rings-under", "background", "rings"])
+        // A style that loaded once skips validation (MapLibre 5 rejects runtime source types).
+        expect(setStyle).toHaveBeenLastCalledWith(expect.any(Object), expect.objectContaining({ validate: false }))
+        tico.destroy()
+      })
+
+      it("carries and rolls back a canvas overlay, whose live <canvas> can't be cloned", async () => {
+        const canvas = document.createElement("canvas")
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => {}, transformStyle: (_previous, next) => next })
+        const map = fake(tico)
+        await maps.settle()
+        map.addSource("paint", { type: "canvas", canvas, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] })
+        map.addLayer({ id: "paint", type: "raster", source: "paint" })
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(tico.ok).toBe(true)
+        expect(map.getSource("paint")!.spec.canvas).toBe(canvas)
+        tico.setTheme("dark")
+        await maps.settle()
+        expect(map.getSource("paint")!.spec.canvas).toBe(canvas)
+        expect(map.getLayer("paint")).toBeDefined()
+        tico.destroy()
+      })
+
+      it("rolls back to an app's own style that loaded", async () => {
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => {} })
+        const map = fake(tico)
+        map.setStyle({ version: 8, sources: {}, layers: [{ id: "custom", type: "background" }] }, { diff: false })
+        await maps.settle()
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(tico.ok).toBe(true)
+        expect(map.layers.map((l) => l.id)).toEqual(["custom"])
+        tico.destroy()
+      })
+
+      it("an onError that sets a style of its own wins over the rollback", async () => {
+        let map: FakeMap | null = null
+        const custom = { version: 8, sources: {}, layers: [{ id: "custom", type: "background" }] }
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => map?.setStyle(custom, { diff: false }) })
+        map = fake(tico)
+        await maps.settle()
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        expect(map.style).toBe(custom)
+        await maps.settle()
+        expect(map.layers.map((l) => l.id)).toEqual(["custom"])
+        tico.destroy()
+      })
+
+      it("an error while the rollback itself loads shows the fallback", async () => {
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => {} })
+        const map = fake(tico)
+        await maps.settle()
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        map.fire("error", { error: new Error("invalid style") })
+        expect(tico.ok).toBe(false)
+      })
+
+      it("an onError that picks another theme wins over the rollback", async () => {
+        let tico: ReturnType<typeof createTicoMap> | null = null
+        tico = createTicoMap({ container: el, theme: "light", onError: () => tico?.setTheme("light") })
+        const map = fake(tico)
+        await maps.settle()
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        await maps.settle()
+        expect(urls(map)).toEqual([LIGHT, DARK, LIGHT])
+        expect(map.style).toBe(LIGHT)
+        expect(tico.ok).toBe(true)
+        tico.destroy()
+      })
+
+      it("an onError that destroys the map stops the rollback", async () => {
+        let tico: ReturnType<typeof createTicoMap> | null = null
+        tico = createTicoMap({ container: el, theme: "light", onError: () => tico?.destroy() })
+        const map = fake(tico)
+        await maps.settle()
+        tico.setTheme("dark")
+        map.fire("error", { error: new Error("503 dark.json") })
+        expect(map.removed).toBe(true)
+        expect(urls(map)).toEqual([LIGHT, DARK])
+      })
+
+      it("a first load that fails has nothing to roll back to", () => {
+        const tico = createTicoMap({ container: el, theme: "light", onError: () => {} })
+        tico.setTheme("dark")
+        fake(tico).fire("error", { error: new Error("503 dark.json") })
+        expect(tico.ok).toBe(false)
+      })
     })
 
     it("a map.setStyle() the app calls itself makes whenStyleReady wait for it", async () => {
