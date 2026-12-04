@@ -5,7 +5,7 @@ import { FakeLngLatBounds, FakeMap, FakeMarker, FakePopup, maplibreMock, mockTic
 let restore: (() => void) | null = null
 afterEach(() => restore?.())
 
-describe("@tico/maps/testing", () => {
+describe("@ticodev/maps/testing", () => {
   it("makes createTicoMap build fakes, and records them in order", async () => {
     const maps = mockTicoMaps()
     restore = maps.restore

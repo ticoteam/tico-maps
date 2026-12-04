@@ -1,6 +1,6 @@
 import type { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Popup } from "maplibre-gl"
 
-/** The MapLibre classes `@tico/maps` builds with: the real ones, or fakes under `mockTicoMaps()`. */
+/** The MapLibre classes `@ticodev/maps` builds with: the real ones, or fakes under `mockTicoMaps()`. */
 export interface TicoMapLibreClasses {
   Map: typeof MapLibreMap
   Marker: typeof Marker
@@ -9,7 +9,7 @@ export interface TicoMapLibreClasses {
   NavigationControl: typeof NavigationControl
 }
 
-/** Installed on `globalThis` by `@tico/maps/testing`. */
+/** Installed on `globalThis` by `@ticodev/maps/testing`. */
 export interface TicoTestingHook {
   classes: TicoMapLibreClasses
   webgl2: boolean
@@ -24,7 +24,7 @@ interface TicoGlobal {
 }
 
 /** Shared through `Symbol.for`, so ESM and CJS copies of the package (and the test helper) agree. */
-export const TICO_GLOBAL_KEY = Symbol.for("@tico/maps")
+export const TICO_GLOBAL_KEY = Symbol.for("@ticodev/maps")
 
 export function ticoGlobal(): TicoGlobal {
   const g = globalThis as unknown as Record<symbol, TicoGlobal | undefined>

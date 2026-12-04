@@ -7,7 +7,7 @@ import {
   ticoMapLibre,
   type TicoMapInstance,
   type TicoMapTheme,
-} from "@tico/maps"
+} from "@ticodev/maps"
 
 /** A filled circle on the map. Labels show on mouse hover, or toggle on a tap. */
 export interface TicoMapPin {
@@ -298,4 +298,4 @@ export function TicoMap(props: TicoMapProps) {
   )
 }
 
-export type { TicoMapInstance, TicoMapTheme } from "@tico/maps"
+export type { TicoMapInstance, TicoMapTheme } from "@ticodev/maps"

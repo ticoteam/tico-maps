@@ -27,8 +27,8 @@ import { supportsWebGL2 } from "./webgl"
 const LIVE_MAP_WARNING = 8
 
 /**
- * The MapLibre classes `@tico/maps` uses: the real `maplibre-gl` ones, or fakes while
- * `mockTicoMaps()` from `@tico/maps/testing` is installed. Build markers and popups with these
+ * The MapLibre classes `@ticodev/maps` uses: the real `maplibre-gl` ones, or fakes while
+ * `mockTicoMaps()` from `@ticodev/maps/testing` is installed. Build markers and popups with these
  * to keep your own map code testable without WebGL.
  */
 export function ticoMapLibre(): TicoMapLibreClasses {
@@ -97,7 +97,7 @@ interface BasemapIds {
 function resolveContainer(container: HTMLElement | string): HTMLElement {
   if (typeof container !== "string") return container
   const el = document.getElementById(container)
-  if (!el) throw new Error(`@tico/maps: no element with id "${container}"`)
+  if (!el) throw new Error(`@ticodev/maps: no element with id "${container}"`)
   return el
 }
 
@@ -385,7 +385,7 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   if (!supportsWebGL2()) {
     failed = true
     showFallback()
-    report(new Error("@tico/maps: WebGL2 is not available, so the map can't be drawn"))
+    report(new Error("@ticodev/maps: WebGL2 is not available, so the map can't be drawn"))
     return instance
   }
 
@@ -422,7 +422,7 @@ export function createTicoMap(options: TicoMapOptions): TicoMapInstance {
   if (state.liveMaps > LIVE_MAP_WARNING && !state.warnedLiveMaps) {
     state.warnedLiveMaps = true
     console.warn(
-      `@tico/maps: ${state.liveMaps} live maps on this page. Call destroy() on maps you no longer show; browsers allow about 16 WebGL contexts.`,
+      `@ticodev/maps: ${state.liveMaps} live maps on this page. Call destroy() on maps you no longer show; browsers allow about 16 WebGL contexts.`,
     )
   }
 

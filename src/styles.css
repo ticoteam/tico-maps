@@ -1,5 +1,5 @@
 /*
- * @tico/maps: a quiet 18px "i" attribution (light and dark), a 30px tap target, and the fallback panel.
+ * @ticodev/maps: a quiet 18px "i" attribution (light and dark), a 30px tap target, and the fallback panel.
  * Import after (or alongside) maplibre-gl/dist/maplibre-gl.css. Everything is scoped to .tico-map,
  * which createTicoMap() adds to its container, and outranks maplibre-gl.css whichever loads last.
  *

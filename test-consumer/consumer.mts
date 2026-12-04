@@ -1,8 +1,8 @@
 // Type-checks the published entry points the way an app sees them (through package.json exports).
-import "@tico/maps/styles.css"
-import { createTicoMap, ticoMapStyleUrl, supportsWebGL2, TICO_MAPS_DEFAULT_URL, type TicoMapInstance, type MapLibreMap } from "@tico/maps"
-import { TicoMap, type TicoMapPin } from "@tico/maps/react"
-import { mockTicoMaps, maplibreMock, type FakeMap } from "@tico/maps/testing"
+import "@ticodev/maps/styles.css"
+import { createTicoMap, ticoMapStyleUrl, supportsWebGL2, TICO_MAPS_DEFAULT_URL, type TicoMapInstance, type MapLibreMap } from "@ticodev/maps"
+import { TicoMap, type TicoMapPin } from "@ticodev/maps/react"
+import { mockTicoMaps, maplibreMock, type FakeMap } from "@ticodev/maps/testing"
 
 const url: string = ticoMapStyleUrl("dark", TICO_MAPS_DEFAULT_URL)
 const ok: boolean = supportsWebGL2()

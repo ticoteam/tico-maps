@@ -1,8 +1,8 @@
-# @tico/maps
+# @ticodev/maps
 
 Free vector maps for the web. No API key, no billing, no usage caps.
 
-`@tico/maps` puts a [MapLibre](https://maplibre.org) map on Tico Maps' PMTiles basemap in one call. It comes with:
+`@ticodev/maps` puts a [MapLibre](https://maplibre.org) map on Tico Maps' PMTiles basemap in one call. It comes with:
 
 - light, dark and `auto` themes;
 - a quiet folded credit;
@@ -12,16 +12,16 @@ Free vector maps for the web. No API key, no billing, no usage caps.
 - test fakes that need no WebGL.
 
 ```sh
-npm i @tico/maps maplibre-gl
+npm i @ticodev/maps maplibre-gl
 ```
 
 ## Vanilla JS
 
 ```ts
-import { createTicoMap } from "@tico/maps"
+import { createTicoMap } from "@ticodev/maps"
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url" // Vite; other bundlers: see Worker
 import "maplibre-gl/dist/maplibre-gl.css"
-import "@tico/maps/styles.css"
+import "@ticodev/maps/styles.css"
 
 const tico = createTicoMap({ container: "map", center: [-122.42, 37.77], zoom: 12, workerUrl })
 tico.setTheme("dark") // later: tico.destroy()
@@ -34,9 +34,9 @@ MapLibre 5 has its worker built in, so you can leave out `workerUrl` there.
 ## React
 
 ```tsx
-import { TicoMap } from "@tico/maps/react"
+import { TicoMap } from "@ticodev/maps/react"
 import "maplibre-gl/dist/maplibre-gl.css"
-import "@tico/maps/styles.css"
+import "@ticodev/maps/styles.css"
 
 <TicoMap className="h-80" theme={theme} pins={pins} rings={rings} fit workerUrl={workerUrl} />
 ```
@@ -59,12 +59,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 }
 ```
 
-Add both stylesheets to `angular.json` → `styles`: `node_modules/maplibre-gl/dist/maplibre-gl.css` and `node_modules/@tico/maps/dist/styles.css`.
+Add both stylesheets to `angular.json` → `styles`: `node_modules/maplibre-gl/dist/maplibre-gl.css` and `node_modules/@ticodev/maps/dist/styles.css`.
 
 ## Testing (Vitest, Jest, jsdom)
 
 ```ts
-import { mockTicoMaps } from "@tico/maps/testing"
+import { mockTicoMaps } from "@ticodev/maps/testing"
 
 const maps = mockTicoMaps() // beforeEach; maps.restore() in afterEach
 render(<JobsMap jobs={jobs} />); await maps.settle()
@@ -73,8 +73,8 @@ expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
 
 - **No module mocking.** While the mock is installed, `createTicoMap()` and `<TicoMap />` build fakes: `FakeMap`, `FakeMarker`, `FakePopup` and `FakeLngLatBounds`. The fakes record markers, popups, sources, layers, styles and `fitBounds` calls.
 - **Test the fallback.** `mockTicoMaps({ webgl2: false })` makes the browser look like it has no WebGL2.
-- **Jest:** `@tico/maps` and `maplibre-gl` 6 are ESM-only. Tests that load them need Jest's ESM mode (`NODE_OPTIONS=--experimental-vm-modules`), or Vitest. The fakes themselves also ship as CommonJS, so `require("@tico/maps/testing")` works anywhere.
-- **Code that imports `maplibre-gl` directly:** `vi.mock("maplibre-gl", async () => (await import("@tico/maps/testing")).maplibreMock())`.
+- **Jest:** `@ticodev/maps` and `maplibre-gl` 6 are ESM-only. Tests that load them need Jest's ESM mode (`NODE_OPTIONS=--experimental-vm-modules`), or Vitest. The fakes themselves also ship as CommonJS, so `require("@ticodev/maps/testing")` works anywhere.
+- **Code that imports `maplibre-gl` directly:** `vi.mock("maplibre-gl", async () => (await import("@ticodev/maps/testing")).maplibreMock())`.
 - **Your own markers:** build them with `ticoMapLibre().Marker` so they are faked too.
 
 ## API
@@ -132,7 +132,7 @@ Change themes with `setTheme()` rather than `map.setStyle()`. Theme changes made
 
 ## Styles
 
-`@tico/maps/styles.css` styles only elements inside `.tico-map`, which `createTicoMap` adds to the container. It follows the map's theme through `data-tico-theme`. It contains:
+`@ticodev/maps/styles.css` styles only elements inside `.tico-map`, which `createTicoMap` adds to the container. It follows the map's theme through `data-tico-theme`. It contains:
 
 - the quiet "i" credit, with a 30px tap target;
 - support for high-contrast (forced colors) mode;
@@ -158,14 +158,14 @@ MapLibre 5 has its worker built in, so it needs nothing. Under a strict CSP, all
 
 ## Map display only
 
-`@tico/maps` draws the basemap. Address search, routing and drive-time areas are separate services. Keep using whichever one you already use.
+`@ticodev/maps` draws the basemap. Address search, routing and drive-time areas are separate services. Keep using whichever one you already use.
 
 The map data is © OpenStreetMap contributors and Protomaps. The folded credit shows this. Keep it visible.
 
 ## Package format
 
-- `@tico/maps` and `@tico/maps/react` are ESM, like MapLibre 6. They work with MapLibre 5 and 6, with every modern bundler, and in Node 18+ (importing them on the server for SSR is safe).
-- `@tico/maps/testing` ships ESM and CommonJS.
+- `@ticodev/maps` and `@ticodev/maps/react` are ESM, like MapLibre 6. They work with MapLibre 5 and 6, with every modern bundler, and in Node 18+ (importing them on the server for SSR is safe).
+- `@ticodev/maps/testing` ships ESM and CommonJS.
 - TypeScript types cover `moduleResolution` `bundler`, `node16` and `nodenext`, including the CSS import.
 
 ## License

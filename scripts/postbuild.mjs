@@ -1,5 +1,5 @@
 // Finishes dist/ after tsup: the stylesheet (plus a declaration so strict TypeScript accepts
-// `import "@tico/maps/styles.css"`) and the Next.js client boundary on the React entry.
+// `import "@ticodev/maps/styles.css"`) and the Next.js client boundary on the React entry.
 import { copyFile, readFile, writeFile } from "node:fs/promises"
 
 await copyFile("src/styles.css", "dist/styles.css")

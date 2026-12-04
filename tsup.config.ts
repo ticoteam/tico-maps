@@ -7,7 +7,7 @@ const shared: Options = {
   platform: "browser",
   treeshake: true,
   // The React entry imports the core by name, so both entries share one copy at runtime.
-  external: ["@tico/maps", "maplibre-gl", "pmtiles", "react", "react/jsx-runtime"],
+  external: ["@ticodev/maps", "maplibre-gl", "pmtiles", "react", "react/jsx-runtime"],
 }
 
 export default defineConfig([

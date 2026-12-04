@@ -14,7 +14,7 @@
     "declaration": true,
     "esModuleInterop": true,
     "types": [],
-    "paths": { "@tico/maps": ["./src/index.ts"] }
+    "paths": { "@ticodev/maps": ["./src/index.ts"] }
   },
   "include": ["src", "test"], "exclude": ["test-consumer"]
 }

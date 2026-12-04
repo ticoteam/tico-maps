@@ -1,8 +1,8 @@
 /**
- * `@tico/maps/testing`: fakes that need no WebGL, for Vitest, Jest or any jsdom/happy-dom test.
+ * `@ticodev/maps/testing`: fakes that need no WebGL, for Vitest, Jest or any jsdom/happy-dom test.
  *
  * ```ts
- * import { mockTicoMaps } from "@tico/maps/testing"
+ * import { mockTicoMaps } from "@ticodev/maps/testing"
  * const maps = mockTicoMaps()            // in beforeEach; maps.restore() in afterEach
  * render(<Page />)
  * expect(maps.last()?.markers.map((m) => m.lngLat)).toEqual([[-122.42, 37.77]])
@@ -17,7 +17,7 @@ type Listener = (event: any) => void
 type LngLatTuple = [number, number]
 type LngLatInput = LngLatTuple | { lng: number; lat: number } | { lon: number; lat: number }
 
-const TICO_GLOBAL_KEY = Symbol.for("@tico/maps")
+const TICO_GLOBAL_KEY = Symbol.for("@ticodev/maps")
 
 function toTuple(input: LngLatInput): LngLatTuple {
   if (Array.isArray(input)) return [input[0], input[1]]
@@ -545,8 +545,8 @@ export const fakeMapLibreClasses = {
  * A stand-in for the whole `maplibre-gl` module, for code that imports it directly:
  *
  * ```ts
- * vi.mock("maplibre-gl", async () => (await import("@tico/maps/testing")).maplibreMock())
- * jest.mock("maplibre-gl", () => require("@tico/maps/testing").maplibreMock())
+ * vi.mock("maplibre-gl", async () => (await import("@ticodev/maps/testing")).maplibreMock())
+ * jest.mock("maplibre-gl", () => require("@ticodev/maps/testing").maplibreMock())
  * ```
  */
 export function maplibreMock() {

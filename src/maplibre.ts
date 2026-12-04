@@ -19,5 +19,5 @@ export function mapLibreModule(): MapLibreModule {
   if (hasMap(fallback)) return fallback
   const global = (globalThis as { maplibregl?: unknown }).maplibregl
   if (hasMap(global)) return global
-  throw new Error("@tico/maps: could not load maplibre-gl (install maplibre-gl 5 or newer)")
+  throw new Error("@ticodev/maps: could not load maplibre-gl (install maplibre-gl 5 or newer)")
 }

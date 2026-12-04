@@ -18,20 +18,20 @@ function tsc(project) {
 }
 
 // Server-side imports (SSR) must not touch the DOM or WebGL.
-const core = await import("@tico/maps")
+const core = await import("@ticodev/maps")
 assert.equal(core.ticoMapStyleUrl("dark"), "https://maps.tico.dev/styles/dark.json")
 assert.equal(typeof core.createTicoMap, "function")
-const react = await import("@tico/maps/react")
+const react = await import("@ticodev/maps/react")
 assert.equal(typeof react.TicoMap, "function")
-const testingEsm = await import("@tico/maps/testing")
-const testingCjs = require("@tico/maps/testing")
+const testingEsm = await import("@ticodev/maps/testing")
+const testingCjs = require("@ticodev/maps/testing")
 assert.equal(typeof testingEsm.mockTicoMaps, "function")
 assert.equal(typeof testingCjs.mockTicoMaps, "function")
 
 // Next.js App Router needs the client boundary on the React entry.
 assert.ok((await readFile("dist/react.js", "utf8")).startsWith('"use client";'), "react.js lacks \"use client\"")
 // The React entry shares the core instead of bundling a second copy.
-assert.match(await readFile("dist/react.js", "utf8"), /from ['"]@tico\/maps['"]/)
+assert.match(await readFile("dist/react.js", "utf8"), /from ['"]@ticodev\/maps['"]/)
 
 tsc("test-consumer/tsconfig.bundler.json")
 tsc("test-consumer/tsconfig.node16.json")
